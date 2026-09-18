@@ -24,8 +24,8 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
-    "mcp>=1.0",
-    "jmd-format>=0.4",
+    "mcp>=1.26,<2",
+    "jmd-format>=0.10.3",
 ]
 
 [project.urls]
@@ -41,9 +41,6 @@ include = ["jmd_mcp_sql*"]
 
 [tool.setuptools.package-data]
 jmd_mcp_sql = ["*.sql"]
-
-[tool.uv.sources]
-jmd-format = { path = "../jmd-impl", editable = true }
 
 [tool.ruff]
 line-length = 80
@@ -69,7 +66,6 @@ testpaths = ["tests"]
 
 [tool.mypy]
 strict = true
-mypy_path = "../jmd-impl"
 
 [dependency-groups]
 dev = [

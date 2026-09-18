@@ -10,18 +10,28 @@ destructive operations, and the ``_check_frontmatter`` /
 the workspace-level frontmatter policies (strict refusal vs
 observable tolerance).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
 
+from ._errors import RequestError
+
 # Debug channels recognised in ``debug:`` frontmatter. Anything
 # else lands in ``debug-unknown`` so misspellings are visible
 # rather than silently dropped.
-_KNOWN_DEBUG_VALUES: frozenset[str] = frozenset({
-    "sql", "timing", "table", "filters", "plan",
-    "resolved", "coercions",
-})
+_KNOWN_DEBUG_VALUES: frozenset[str] = frozenset(
+    {
+        "sql",
+        "timing",
+        "table",
+        "filters",
+        "plan",
+        "resolved",
+        "coercions",
+    }
+)
 
 
 @dataclass
@@ -57,34 +67,24 @@ class DebugInfo:
         """Render debug output as JMD frontmatter lines."""
         parts: list[str] = []
         if self.unknown:
-            parts.append(
-                "debug-unknown: " + ", ".join(self.unknown)
-            )
+            parts.append("debug-unknown: " + ", ".join(self.unknown))
         if self.wants("sql") and self.sql:
             parts.append(f"debug-sql: {self.sql}")
         if self.wants("timing"):
-            parts.append(
-                f"debug-timing: {self.timing_ms:.1f}ms"
-            )
+            parts.append(f"debug-timing: {self.timing_ms:.1f}ms")
         if self.wants("table") and self.table:
             parts.append(f"debug-table: {self.table}")
         if self.wants("plan") and self.plan:
             parts.append(f"debug-plan: {self.plan}")
         if self.wants("filters") and self.filters:
             for fld, translation in self.filters:
-                parts.append(
-                    f"debug-filter-{fld}: {translation}"
-                )
+                parts.append(f"debug-filter-{fld}: {translation}")
         if self.wants("resolved") and self.resolved:
             for key, translation in self.resolved:
-                parts.append(
-                    f"debug-resolved-{key}: {translation}"
-                )
+                parts.append(f"debug-resolved-{key}: {translation}")
         if self.wants("coercions") and self.coercions:
             for fld, info in self.coercions:
-                parts.append(
-                    f"debug-coercion-{fld}: {info}"
-                )
+                parts.append(f"debug-coercion-{fld}: {info}")
         return "\n".join(parts)
 
 
@@ -102,25 +102,18 @@ def _parse_debug(fm: dict[str, Any]) -> DebugInfo:
     """
     raw = fm.get("debug")
     if raw is None:
-        return DebugInfo(
-            requested=frozenset(), unknown=[]
-        )
+        return DebugInfo(requested=frozenset(), unknown=[])
     if raw is True or str(raw).strip().lower() == "true":
-        return DebugInfo(
-            requested=_KNOWN_DEBUG_VALUES, unknown=[]
-        )
-    values = {
-        v.strip()
-        for v in str(raw).split(",")
-        if v.strip()
-    }
+        return DebugInfo(requested=_KNOWN_DEBUG_VALUES, unknown=[])
+    values = {v.strip() for v in str(raw).split(",") if v.strip()}
     known = frozenset(values & _KNOWN_DEBUG_VALUES)
     unknown = sorted(values - _KNOWN_DEBUG_VALUES)
     return DebugInfo(requested=known, unknown=unknown)
 
 
 def _prepend_debug(
-    response: str, dbg: DebugInfo,
+    response: str,
+    dbg: DebugInfo,
 ) -> str:
     """Prepend debug frontmatter to *response* if active."""
     fm = dbg.to_frontmatter()
@@ -129,7 +122,7 @@ def _prepend_debug(
     return f"{fm}\n\n{response}"
 
 
-class StrictRefusalError(ValueError):
+class StrictRefusalError(RequestError):
     """Raised when strict refusal rejects unknown frontmatter keys.
 
     Inherits from :class:`ValueError` so existing ``except
@@ -139,18 +132,21 @@ class StrictRefusalError(ValueError):
     """
 
     def __init__(
-        self, unknown: list[str], accepted: list[str],
+        self,
+        unknown: list[str],
+        accepted: list[str],
     ) -> None:
         """Initialise the error with unknown and accepted keys."""
         self.unknown = unknown
         self.accepted = accepted
-        accepted_str = (
-            ", ".join(accepted) if accepted else "(none)"
-        )
+        accepted_str = ", ".join(accepted) if accepted else "(none)"
         super().__init__(
             f"Unknown frontmatter key(s) {unknown!r} on a"
             " destructive operation. Accepted keys:"
-            f" {accepted_str}."
+            f" {accepted_str}.",
+            code="unknown_frontmatter_key",
+            unknown=unknown,
+            accepted=accepted,
         )
 
 
@@ -177,7 +173,8 @@ def _check_frontmatter(
     unknown = [k for k in fm if k not in known]
     if unknown and policy == "strict":
         raise StrictRefusalError(
-            unknown=unknown, accepted=sorted(known),
+            unknown=unknown,
+            accepted=sorted(known),
         )
     return unknown
 

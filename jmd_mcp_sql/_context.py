@@ -12,6 +12,7 @@ This is the modern-Python alternative to gathering everything on
 one large class via mixin-base-inheritance: explicit dependency
 injection, real module boundaries, no type-system theater.
 """
+
 from __future__ import annotations
 
 import sqlite3
@@ -20,6 +21,7 @@ from typing import Any
 
 from jmd import tokenize
 
+from ._errors import RequestError
 from .schema import SchemaInspector, TableInfo
 
 
@@ -47,23 +49,19 @@ class TranslatorContext:
         table = self.schema.resolve(label)
         if table is None:
             available = ", ".join(self.schema.tables().keys())
-            raise ValueError(
+            raise RequestError(
                 f"Unknown table '{label}'. Available: {available}"
             )
         return table
 
-    def fetchall(
-        self, sql: str, params: list[Any]
-    ) -> list[dict[str, Any]]:
+    def fetchall(self, sql: str, params: list[Any]) -> list[dict[str, Any]]:
         """Execute *sql* and return all rows as plain dicts."""
         cur = self.conn.execute(sql, params)
         return [dict(row) for row in cur.fetchall()]
 
     def explain(self, sql: str, params: list[Any]) -> str:
         """Return ``EXPLAIN QUERY PLAN`` output as a single string."""
-        rows = self.conn.execute(
-            f"EXPLAIN QUERY PLAN {sql}", params
-        ).fetchall()
+        rows = self.conn.execute(f"EXPLAIN QUERY PLAN {sql}", params).fetchall()
         return "; ".join(str(row[3]) for row in rows)
 
     def refresh_schema(self) -> None:
@@ -94,6 +92,6 @@ def label_from_source(source: str) -> str:
             # Strip the mode prefix characters (?, !, -) and the space.
             for prefix in ("? ", "! ", "- "):
                 if content.startswith(prefix):
-                    return content[len(prefix):]
+                    return content[len(prefix) :]
             return content
     return "Result"

@@ -442,7 +442,37 @@ code: not_found
 message: No records found in Orders
 ```
 
-Check the `code` field to decide how to proceed.
+Check the `code` field to decide how to proceed. Expected failures carry
+structured context where available: parser `kind`, `line`, and `field`;
+frontmatter `unknown[]` and `accepted[]`; path `path` and `root`; or SQLite
+`sqlite-code` and `sqlite-name` (when supplied by the Python runtime).
+Exception strings are never copied into responses.
+
+Constraint violations return status 409, busy/locked databases 503, and
+database permission failures 403. Unexpected implementation errors return
+status 500 with `code: internal_error`; the traceback stays in the server log.
+These statuses are fields in the JMD document, not HTTP transport statuses.
+
+A failed database switch preserves the current connection. Bulk inserts
+validate all records before writing and roll back the batch on execution
+failure.
+
+## Development
+
+This checkout uses the published `jmd-format>=0.10.3` package and the compatible
+MCP SDK v1 line (`mcp>=1.26,<2`). It does not depend on an editable sibling
+checkout. Install the versions recorded in `uv.lock` and run the quality gates
+before the tests:
+
+```bash
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked mypy jmd_mcp_sql tests
+uv run --locked pytest -q
+```
+
+CI runs these same gates on Python 3.10–3.13. The broader JMD API alignment
+and remaining design questions are recorded in [JMD-REVIEW.md](JMD-REVIEW.md).
 
 ## Specification
 

@@ -25,9 +25,14 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install --upgrade pip
-          pip install pytest
-          pip install -e .
+          pip install uv
+          uv sync --locked --python "${{ matrix.python-version }}"
+
+      - name: Lint
+        run: uv run --locked ruff check .
+
+      - name: Type check
+        run: uv run --locked mypy jmd_mcp_sql tests
 
       - name: Run tests
-        run: pytest tests/ -v --tb=short
+        run: uv run --locked pytest tests/ -v --tb=short

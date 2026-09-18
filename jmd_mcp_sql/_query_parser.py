@@ -10,20 +10,36 @@ function used for the ``^``-prefixed QBE filter operator.
 Companion to :mod:`_ddl`. Imported by :mod:`translator` and the
 query-ops methods on :class:`SQLTranslator`.
 """
+
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 from typing import Any
 
+from ._errors import RequestError
+
 # Aggregate function names recognised in query frontmatter.
 _AGG_FUNCS: tuple[str, ...] = ("sum", "avg", "min", "max")
 
 # SQL function names permitted in aggregate expressions.
-_SQL_FUNC_NAMES: frozenset[str] = frozenset({
-    "SUM", "AVG", "MIN", "MAX", "COUNT", "COALESCE", "NULLIF",
-    "ABS", "ROUND", "LENGTH", "UPPER", "LOWER", "CAST",
-})
+_SQL_FUNC_NAMES: frozenset[str] = frozenset(
+    {
+        "SUM",
+        "AVG",
+        "MIN",
+        "MAX",
+        "COUNT",
+        "COALESCE",
+        "NULLIF",
+        "ABS",
+        "ROUND",
+        "LENGTH",
+        "UPPER",
+        "LOWER",
+        "CAST",
+    }
+)
 
 
 @dataclass
@@ -75,9 +91,9 @@ def _parse_join_specs(raw: str) -> list[JoinSpec]:
         part = part.strip()
         if not part:
             continue
-        halves = re.split(r'\s+on\s+', part, maxsplit=1, flags=re.IGNORECASE)
+        halves = re.split(r"\s+on\s+", part, maxsplit=1, flags=re.IGNORECASE)
         if len(halves) != 2:
-            raise ValueError(
+            raise RequestError(
                 f"Invalid join spec {part!r}. "
                 f"Expected '<TableName> on <ColumnName>'"
             )
@@ -104,12 +120,12 @@ def _parse_agg_expr(raw: str) -> tuple[str, str | None]:
         ValueError: If the alias part contains invalid identifier
             characters.
     """
-    idx = raw.lower().rfind(' as ')
+    idx = raw.lower().rfind(" as ")
     if idx != -1:
         expr = raw[:idx].strip()
-        alias = raw[idx + 4:].strip()
-        if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', alias):
-            raise ValueError(
+        alias = raw[idx + 4 :].strip()
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", alias):
+            raise RequestError(
                 f"Invalid alias {alias!r} in expression {raw!r}. "
                 f"Aliases must be valid SQL identifiers."
             )
@@ -145,22 +161,20 @@ def _validate_and_qualify_expression(
         ValueError: If the expression contains invalid characters, an
             unknown identifier, or an ambiguous column reference.
     """
-    if not re.match(r'^[\w\s\+\-\*\/\(\)\.]+$', expr):
-        raise ValueError(
-            f"Expression {expr!r} contains invalid characters"
-        )
-    tokens = re.findall(r'\b([A-Za-z_][A-Za-z0-9_]*)\b', expr)
+    if not re.match(r"^[\w\s\+\-\*\/\(\)\.]+$", expr):
+        raise RequestError(f"Expression {expr!r} contains invalid characters")
+    tokens = re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\b", expr)
     for token in tokens:
         if token.upper() in _SQL_FUNC_NAMES:
             continue
         if token in namespace:
             if namespace[token] is None:
-                raise ValueError(
+                raise RequestError(
                     f"Ambiguous column '{token}' in expression. "
                     f"Exists in multiple joined tables."
                 )
         else:
-            raise ValueError(
+            raise RequestError(
                 f"Unknown identifier '{token}' in expression. "
                 f"Only column names and standard SQL functions are allowed."
             )
@@ -172,9 +186,7 @@ def _validate_and_qualify_expression(
         qualified = namespace[col_name]
         if qualified is None:
             continue
-        result = re.sub(
-            r'\b' + re.escape(col_name) + r'\b', qualified, result
-        )
+        result = re.sub(r"\b" + re.escape(col_name) + r"\b", qualified, result)
     return result
 
 
@@ -198,7 +210,7 @@ def _parse_comparison(condition: str) -> tuple[str, Any] | None:
             left, _, right = condition.partition(op)
             col = left.strip()
             val_str = right.strip()
-            if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', col):
+            if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", col):
                 return None
             try:
                 val: Any = int(val_str)

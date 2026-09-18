@@ -8,6 +8,7 @@ the ``key=value`` shortcut used by data-mode reads and deletes.
 Imported by :mod:`_query_ops`, :mod:`_data_ops`, and the
 data-mode helpers on :class:`SQLTranslator`.
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -16,6 +17,7 @@ from jmd._query import Condition, QueryField
 
 from ._context import TranslatorContext
 from ._debug import DebugInfo
+from ._errors import RequestError
 from ._sql import _quote_identifier, _sqlite_type_to_jmd
 
 
@@ -66,14 +68,14 @@ def build_where_from_fields(
             continue
         if f.key not in table_cols:
             available = ", ".join(sorted(table_cols))
-            raise ValueError(
+            raise RequestError(
                 f"Unknown column '{f.key}' in query"
                 f" filter. Available: {available}"
             )
         qcol: str | None = None
         if col_namespace is not None:
             if col_namespace.get(f.key) is None:
-                raise ValueError(
+                raise RequestError(
                     f"Ambiguous column '{f.key}'"
                     " in query filter. Exists in"
                     " multiple joined tables."
@@ -87,11 +89,7 @@ def build_where_from_fields(
                 dbg.filters.append((f.key, clause))
             if dbg is not None and dbg.wants("coercions"):
                 _collect_coercion(ctx, dbg, f.key, f.condition)
-    return (
-        (" AND ".join(clauses), params)
-        if clauses
-        else ("", [])
-    )
+    return (" AND ".join(clauses), params) if clauses else ("", [])
 
 
 def _condition_to_sql(
@@ -173,16 +171,12 @@ def _collect_coercion(
     op = cond.op
     if op in (">", ">=", "<", "<=", "="):
         if sqlite_type in ("TEXT", "VARCHAR"):
-            dbg.coercions.append(
-                (col, f"string-compare on {jmd_type}")
-            )
+            dbg.coercions.append((col, f"string-compare on {jmd_type}"))
     elif op == "regex":
         dbg.coercions.append(
-            (col, f"regex on {jmd_type}"
-             " (implicit full-match anchoring)")
+            (col, f"regex on {jmd_type} (implicit full-match anchoring)")
         )
     elif op == "~":
         dbg.coercions.append(
-            (col, f"LIKE on {jmd_type}"
-             " (case-insensitive substring)")
+            (col, f"LIKE on {jmd_type} (case-insensitive substring)")
         )

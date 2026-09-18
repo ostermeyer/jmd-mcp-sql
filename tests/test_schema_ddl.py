@@ -26,7 +26,9 @@ def _ddl(t: SQLTranslator, name: str) -> str:
         (name,),
     ).fetchone()
     assert row is not None, f"table {name!r} not found"
-    return row[0]
+    sql = row[0]
+    assert isinstance(sql, str)
+    return sql
 
 
 # ---------------------------------------------------------------------------

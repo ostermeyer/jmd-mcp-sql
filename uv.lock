@@ -211,7 +211,7 @@ name = "exceptiongroup"
 version = "1.3.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
+    { name = "typing-extensions" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/50/79/66800aadf48771f6b62f7eb014e352e5d06856655206165d775e675a02c9/exceptiongroup-1.3.1.tar.gz", hash = "sha256:8b412432c6055b0b7d14c310000ae93352ed6754f70fa8f7c34141f91c4e3219", size = 30371, upload-time = "2025-11-21T23:01:54.787Z" }
 wheels = [
@@ -284,20 +284,26 @@ wheels = [
 
 [[package]]
 name = "jmd-format"
-version = "0.6.2"
-source = { editable = "../jmd-impl" }
-
-[package.metadata]
-requires-dist = [{ name = "lxml", marker = "extra == 'xml'", specifier = ">=5.0" }]
-provides-extras = ["xml"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "hypothesis", specifier = ">=6.0" },
-    { name = "lxml-stubs", specifier = ">=0.5.1" },
-    { name = "mypy", specifier = ">=1.20.1" },
-    { name = "pytest", specifier = ">=8.0" },
-    { name = "ruff", specifier = ">=0.15.10" },
+version = "0.10.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/b3/25/ba1d0ff7820d8772301e62bff3ee5cec8242077a956e12f8d85df6acfff5/jmd_format-0.10.3.tar.gz", hash = "sha256:7930c92a7a9d41fd28ab580339a76e635b007834487ee6b6fa42269f3b4c5c96", size = 115985, upload-time = "2026-09-18T10:26:04.634Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fe/d8/1c4dfb749f3b33e9d67a289e1095d20630f3a3f61933a5e299f22fde4088/jmd_format-0.10.3-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:456fe3b1f8cdfafdbd4c8682cda3d420c956203b0e234abd0f64f145fd4680b2", size = 115905, upload-time = "2026-09-18T10:25:47.647Z" },
+    { url = "https://files.pythonhosted.org/packages/ca/dc/1601d163cfe2d77d1e8e08729c5d2f5661c6341d02f4d5662499d1221049/jmd_format-0.10.3-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:8027d8e5224ebeb16703ff88c3e638a11b6248d145f24f498ba20660f0e7b8c4", size = 190106, upload-time = "2026-09-18T10:25:48.831Z" },
+    { url = "https://files.pythonhosted.org/packages/da/c6/544e7ba66dad4453697b42090e62811689b7393546b7da6fcfa8fb62e5ce/jmd_format-0.10.3-cp310-cp310-win32.whl", hash = "sha256:9812da3a0157bf89f3b27b32aed8fd8c3be81eaa5e82742f46936861906de50a", size = 115919, upload-time = "2026-09-18T10:25:50.075Z" },
+    { url = "https://files.pythonhosted.org/packages/3b/7a/8d84e050a1eafabcb0f8a535b2a1d3e08b510648a0d5e702206d56f5d20b/jmd_format-0.10.3-cp310-cp310-win_amd64.whl", hash = "sha256:e02bad1765199fafd55afe111585c02c8d1c4ccd4179643c86098b2251417571", size = 119004, upload-time = "2026-09-18T10:25:51.219Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/97/e4fee09089a07a19ff6f07c4abdf68f6064852426828e848e790ee16a17f/jmd_format-0.10.3-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:3dbd635839c8df8b54de72e26f9d991b46351128f7f0e4a93452ba79ead265b8", size = 115708, upload-time = "2026-09-18T10:25:52.317Z" },
+    { url = "https://files.pythonhosted.org/packages/78/35/c9b29e08294cf47bdac46ae079125efacaa6cb9ee9a55928247b44bf8543/jmd_format-0.10.3-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:fc939f2332d2108af1795997dd51bbf90a2f761fc017f3e95dc783be7214056e", size = 192482, upload-time = "2026-09-18T10:25:53.331Z" },
+    { url = "https://files.pythonhosted.org/packages/82/b0/dead1ea91ba479976de66212b8b24e32875c797515a9970596ae422f2e0c/jmd_format-0.10.3-cp311-cp311-win32.whl", hash = "sha256:5eb46a8103d7757198a76b9c064df27bec17e970c9fa43e3f19090789fb6585b", size = 115803, upload-time = "2026-09-18T10:25:54.321Z" },
+    { url = "https://files.pythonhosted.org/packages/76/02/d3d47eb5eb701ed9713b4d3ae74b7b156991db83b087442bbbfa6b1331c7/jmd_format-0.10.3-cp311-cp311-win_amd64.whl", hash = "sha256:1fa95387860d8453a66a0dedf2179a215b3ae3e5622338cddb3f5b877bda3eb8", size = 118867, upload-time = "2026-09-18T10:25:55.357Z" },
+    { url = "https://files.pythonhosted.org/packages/90/42/3b6392edbac74ea36e591fa5301067d4ebd6757706dfa7a9397be768ed7e/jmd_format-0.10.3-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:2c429e1d087b68437c9b71ea8cdc51e4331f8f110a194b6650eb95226903e6b7", size = 115974, upload-time = "2026-09-18T10:25:56.522Z" },
+    { url = "https://files.pythonhosted.org/packages/13/29/568bff69ad64e86fa6da5528714c6a88ce9de35ae3e5cf1a347c9dff64bc/jmd_format-0.10.3-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:905527f90d26445126ed229651f3967b0c8e7d7f03d4bee6a0e5d7890730dc6f", size = 198133, upload-time = "2026-09-18T10:25:57.502Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/ba/a03e64af9416ca91cd7a7b9951914e33b0e633f3ae991de2258faa4f3ac8/jmd_format-0.10.3-cp312-cp312-win32.whl", hash = "sha256:4d9399235e48f9134fc46e18c820a87806ecc5476132cbfc6f0588e4ab9cfca1", size = 116011, upload-time = "2026-09-18T10:25:58.517Z" },
+    { url = "https://files.pythonhosted.org/packages/b7/0a/2da8ebb77eda93dbfc8bd8a602f5462ef9ec982688b2a7cd45b0d19a58c7/jmd_format-0.10.3-cp312-cp312-win_amd64.whl", hash = "sha256:1a561985c2b0d1cd0139bf7ef39eff2544730b156a2f02e90755e5ec67986e12", size = 119033, upload-time = "2026-09-18T10:25:59.566Z" },
+    { url = "https://files.pythonhosted.org/packages/55/d8/13fcc368143af78f57a8d77713dafdc2b2135679d8768fdfc76c41365246/jmd_format-0.10.3-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:14f62a55d1326f8b969792e9a24062aa55ffebb629f5c6c58ea397c49bfa05d6", size = 115981, upload-time = "2026-09-18T10:26:00.5Z" },
+    { url = "https://files.pythonhosted.org/packages/fa/60/dbfb64046956e2c22afaffea0e6e1fb2d4aeecb6880ef140ed8d287274d7/jmd_format-0.10.3-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:073b1ad0bc696247a9faeb9562973307d3a4a66fa10a36b1ac81461cf22448ea", size = 198380, upload-time = "2026-09-18T10:26:01.555Z" },
+    { url = "https://files.pythonhosted.org/packages/0c/89/a4ba982359551cd376f7127167d11d354d69408a2002e16bcc71b1510175/jmd_format-0.10.3-cp313-cp313-win32.whl", hash = "sha256:3b172485387313e171ca9b1a733551862cd3d3cd78935447bf50d2005264c62d", size = 116004, upload-time = "2026-09-18T10:26:02.58Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/60/b996f2de561ad0bc1c0cb4bea117deb5d50c770f06fee3c08dfb1ae2cfff/jmd_format-0.10.3-cp313-cp313-win_amd64.whl", hash = "sha256:ca7517fe8bc5decc94da065a53e4850b4c94f262ac0de22249a18af53190c91f", size = 119033, upload-time = "2026-09-18T10:26:03.62Z" },
 ]
 
 [[package]]
@@ -318,8 +324,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "jmd-format", editable = "../jmd-impl" },
-    { name = "mcp", specifier = ">=1.0" },
+    { name = "jmd-format", specifier = ">=0.10.3" },
+    { name = "mcp", specifier = ">=1.26,<2" },
 ]
 
 [package.metadata.requires-dev]

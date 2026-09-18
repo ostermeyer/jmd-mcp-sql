@@ -22,6 +22,7 @@ Usage::
     # Against the Northwind demo
     python -m jmd_mcp_sql.server
 """
+
 from __future__ import annotations
 
 import argparse
@@ -33,16 +34,15 @@ from jmd import JMDParser, serialize
 from mcp.server.fastmcp import FastMCP
 
 from ._debug import (
-    StrictRefusalError,
     _check_frontmatter,
     _prepend_ignored_keys,
 )
+from ._errors import RequestError, boundary
+from ._parsing import parse_input
 from .config import load as load_config
 from .translator import SQLTranslator
 
-_INSTRUCTIONS = (
-    'This is JMD not SQL. Read "#! Database" to learn how.'
-)
+_INSTRUCTIONS = 'This is JMD not SQL. Read "#! Database" to learn how.'
 
 # Global FastMCP instance.  Tool functions are registered via @mcp.tool()
 # decorators below and become available to the MCP host on connection.
@@ -79,11 +79,14 @@ def _resolve_db_path(raw: str) -> Path:
     if root is not None:
         root_resolved = Path(root).expanduser().resolve()
         if not resolved.is_relative_to(root_resolved):
-            msg = (
-                f"Path {resolved} is outside the allowed "
-                f"root {root_resolved}"
+            msg = f"Path {resolved} is outside the allowed root {root_resolved}"
+            raise RequestError(
+                msg,
+                code="path_denied",
+                status=403,
+                path=str(resolved),
+                root=str(root_resolved),
             )
-            raise ValueError(msg)
     return resolved
 
 
@@ -104,13 +107,20 @@ def _open_db(db_path: Path) -> str:
 
     created = not db_path.exists()
 
-    # Close previous connection cleanly.
-    if _translator is not None:
-        _translator.close()
-
+    # Establish and inspect the replacement before touching active state.
     conn = sqlite3.connect(str(db_path), check_same_thread=False)
-    _translator = SQLTranslator(conn)
+    try:
+        replacement = SQLTranslator(conn)
+        replacement._schema.tables()
+    except Exception:
+        conn.close()
+        raise
+
+    previous = _translator
+    _translator = replacement
     _db_path = db_path
+    if previous is not None:
+        previous.close()
 
     return _db_status(created=created)
 
@@ -145,6 +155,7 @@ def _db_status(*, created: bool = False) -> str:
 
 
 @mcp.tool(name="open")
+@boundary
 def open_database(document: str) -> str:
     """Open a SQLite database or inspect the current one.
 
@@ -165,44 +176,34 @@ def open_database(document: str) -> str:
     Frontmatter policy: observable tolerance — unknown keys are
     echoed in the response as 'ignored-keys: ...'.
     """
-    try:
-        parser = JMDParser()
-        parsed: Any = parser.parse(document).value
-        ignored = _check_frontmatter(
-            parser.frontmatter,
-            frozenset({"path"}),
-            "observable",
-        )
-        path_value = parsed.get("path") if isinstance(parsed, dict) else None
+    parser = JMDParser()
+    parsed: Any = parse_input(parser.parse, document).value
+    ignored = _check_frontmatter(
+        parser.frontmatter,
+        frozenset({"path"}),
+        "observable",
+    )
+    path_value = parsed.get("path") if isinstance(parsed, dict) else None
 
-        if path_value is None:
-            # Status query.
-            if _db_path is None:
-                return serialize(
-                    {
-                        "status": 400,
-                        "code": "no_database",
-                        "message": "No database is currently open",
-                    },
-                    label="Error",
-                )
-            return _prepend_ignored_keys(_db_status(), ignored)
+    if path_value is None:
+        # Status query.
+        if _db_path is None:
+            return serialize(
+                {
+                    "status": 400,
+                    "code": "no_database",
+                    "message": "No database is currently open",
+                },
+                label="Error",
+            )
+        return _prepend_ignored_keys(_db_status(), ignored)
 
-        db_path = _resolve_db_path(str(path_value))
-        return _prepend_ignored_keys(_open_db(db_path), ignored)
-    except ValueError as exc:
-        return serialize(
-            {"status": 403, "code": "path_denied", "message": str(exc)},
-            label="Error",
-        )
-    except Exception as exc:
-        return serialize(
-            {"status": 400, "code": "open_failed", "message": str(exc)},
-            label="Error",
-        )
+    db_path = _resolve_db_path(str(path_value))
+    return _prepend_ignored_keys(_open_db(db_path), ignored)
 
 
 @mcp.tool()
+@boundary
 def read(document: str) -> str:
     """Read records or schema via a JMD document (https://github.com/ostermeyer/jmd-spec).
 
@@ -252,16 +253,11 @@ def read(document: str) -> str:
     Debug: 'debug: sql, timing, table, plan, filters, resolved,
     coercions' (composable; 'debug: true' enables all).
     """
-    try:
-        return _t().read(document)
-    except Exception as e:
-        return serialize(
-            {"status": 400, "code": "read_failed", "message": str(e)},
-            label="Error",
-        )
+    return _t().read(document)
 
 
 @mcp.tool()
+@boundary
 def write(document: str) -> str:
     r"""Write a record or define a DDL object (https://github.com/ostermeyer/jmd-spec).
 
@@ -347,16 +343,11 @@ def write(document: str) -> str:
     Frontmatter keys: action (= 'rebuild'), debug.
     Debug: 'debug: sql, timing, table'.
     """
-    try:
-        return _t().write(document)
-    except Exception as e:
-        return serialize(
-            {"status": 400, "code": "write_failed", "message": str(e)},
-            label="Error",
-        )
+    return _t().write(document)
 
 
 @mcp.tool()
+@boundary
 def delete(document: str) -> str:
     """Delete records or drop a DDL object (https://github.com/ostermeyer/jmd-spec).
 
@@ -402,22 +393,7 @@ def delete(document: str) -> str:
     Accepted keys: confirm, debug.
     Debug: 'debug: sql, timing, table'.
     """
-    try:
-        return _t().delete(document)
-    except StrictRefusalError as exc:
-        return serialize(
-            {
-                "status": 400,
-                "code": "unknown_frontmatter_key",
-                "message": str(exc),
-            },
-            label="Error",
-        )
-    except Exception as e:  # noqa: BLE001
-        return serialize(
-            {"status": 400, "code": "delete_failed", "message": str(e)},
-            label="Error",
-        )
+    return _t().delete(document)
 
 
 def main() -> None:
