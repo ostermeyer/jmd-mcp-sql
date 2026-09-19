@@ -57,7 +57,16 @@ class TranslatorContext:
     def fetchall(self, sql: str, params: list[Any]) -> list[dict[str, Any]]:
         """Execute *sql* and return all rows as plain dicts."""
         cur = self.conn.execute(sql, params)
-        return [dict(row) for row in cur.fetchall()]
+        names = [column[0] for column in cur.description]
+        if len(names) != len(set(names)):
+            raise RequestError(
+                "The result contains duplicate column names.",
+                code="duplicate_result_column",
+                suggestion="Select distinct result names.",
+            )
+        # sqlite3.Row's name lookup ignores ASCII case. Pair by position
+        # so distinct JMD keys such as value/Value retain their own values.
+        return [dict(zip(names, row, strict=True)) for row in cur.fetchall()]
 
     def explain(self, sql: str, params: list[Any]) -> str:
         """Return ``EXPLAIN QUERY PLAN`` output as a single string."""

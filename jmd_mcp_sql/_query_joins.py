@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ._columns import selected_columns
 from ._context import TranslatorContext
 from ._debug import DebugInfo
 from ._errors import RequestError
@@ -15,6 +16,7 @@ from ._query_parser import (
     _AGG_FUNCS,
     JoinSpec,
 )
+from ._query_projection import Projection
 from ._read_execution import count_requested, execute_read, order_by
 from ._sql import _quote_identifier
 from .schema import TableInfo
@@ -28,7 +30,7 @@ def _query_with_joins(
     fm: dict[str, Any],
     join_specs: list[JoinSpec],
     dbg: DebugInfo,
-    projection: list[str],
+    projection: Projection,
 ) -> str:
     """Execute a QBE query that spans multiple tables via JOIN clauses.
 
@@ -109,22 +111,12 @@ def _query_with_joins(
             projection,
         )
 
-    # Plain SELECT mode.
-    select_clause = "*"
-    if projection:
-        for col in projection:
-            if col not in namespace or namespace[col] is None:
-                raise RequestError(
-                    f"Unknown or ambiguous column '{col}' in projection.",
-                    suggestion="Select unambiguous columns or query"
-                    " the tables separately.",
-                    available=sorted(
-                        name for name, ref in namespace.items() if ref
-                    ),
-                )
-        select_clause = ", ".join(
-            f"{namespace[c]} AS {_quote_identifier(c)}" for c in projection
-        )
+    # Count-only queries do not need to select ambiguous row values.
+    count_only = count_requested(fm)
+    select_clause = (
+        "1" if count_only and not projection.names
+        else selected_columns(projection.resolve(namespace), namespace)
+    )
 
     base_sql = f"SELECT {select_clause} FROM {from_clause}"
     if where:
@@ -134,5 +126,5 @@ def _query_with_joins(
         base_sql += order_by(fm["sort"], namespace)
     return execute_read(
         ctx, base_sql, params, label, fm, dbg,
-        count_only=count_requested(fm),
+        count_only=count_only,
     )

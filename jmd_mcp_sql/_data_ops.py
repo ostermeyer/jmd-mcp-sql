@@ -16,6 +16,7 @@ from typing import Any
 
 from jmd import JMDDeleteParser, JMDParser, serialize
 
+from ._columns import column_namespace, selected_columns
 from ._context import TranslatorContext, label_from_source
 from ._controls import accepted_controls
 from ._debug import (
@@ -24,8 +25,7 @@ from ._debug import (
     _prepend_debug,
     _prepend_ignored_keys,
 )
-from ._errors import RequestError
-from ._filters import build_where
+from ._filters import build_lookup_where, build_where
 from ._parsing import parse_input
 from ._query_parser import _parse_select_cols
 from ._read_execution import count_requested, execute_read
@@ -76,20 +76,14 @@ def read_data(ctx: TranslatorContext, jmd_source: str) -> str:
             },
             label="Error",
         )
-    where, params = build_where(data)
+    where, params = build_lookup_where(data)
 
-    select_clause = "*"
-    if "select" in fm:
-        sel_cols = _parse_select_cols(str(fm["select"]))
-        if sel_cols:
-            for col in sel_cols:
-                if col not in table_cols:
-                    available = ", ".join(sorted(table_cols))
-                    raise RequestError(
-                        f"Unknown column '{col}' in 'select'."
-                        f" Available: {available}"
-                    )
-            select_clause = ", ".join(_quote_identifier(c) for c in sel_cols)
+    projection = (
+        _parse_select_cols(str(fm["select"])) if "select" in fm else []
+    )
+    select_clause = selected_columns(
+        projection, column_namespace(c.name for c in table.columns)
+    )
 
     base_sql = f"SELECT {select_clause} FROM {_quote_identifier(table.name)}"
     if where:

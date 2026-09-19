@@ -11,10 +11,13 @@ data-mode helpers on :class:`SQLTranslator`.
 
 from __future__ import annotations
 
+import math
+import re
 from typing import Any
 
 from jmd._query import Condition, QueryField
 
+from ._columns import column_namespace, resolve_column
 from ._context import TranslatorContext
 from ._debug import DebugInfo
 from ._errors import RequestError
@@ -70,21 +73,11 @@ def build_where_from_fields(
             )
         if f.condition.op in ("?", "?:"):
             continue
-        if f.key not in table_cols:
-            available = ", ".join(sorted(table_cols))
-            raise RequestError(
-                f"Unknown column '{f.key}' in query"
-                f" filter. Available: {available}"
-            )
-        qcol: str | None = None
-        if col_namespace is not None:
-            if col_namespace.get(f.key) is None:
-                raise RequestError(
-                    f"Ambiguous column '{f.key}'"
-                    " in query filter. Exists in"
-                    " multiple joined tables."
-                )
-            qcol = col_namespace[f.key]
+        namespace = (
+            col_namespace if col_namespace is not None
+            else column_namespace(table_cols)
+        )
+        qcol = resolve_column(f.key, namespace, "filter")
         clause, p = _condition_to_sql(f.key, f.condition, qcol)
         if clause:
             clauses.append(clause)
@@ -131,23 +124,53 @@ def _condition_to_sql(
     op, values = cond.op, cond.values
 
     if op == "!":
-        # Negation wraps any other condition: "!Germany" → NOT (col = ?)
         inner, p = _condition_to_sql(col, values[0], effective_qcol)
-        return (f"NOT ({inner})", p) if inner else ("", [])
+        return f"NOT ({inner})", p
     if op == "=":
-        return f"{effective_qcol} = ?", [values[0]]
+        value = _scalar(values[0], col)
+        if value is None:
+            return f"{effective_qcol} IS NULL", []
+        return f"{effective_qcol} = ?", [value]
     if op in (">", ">=", "<", "<="):
-        return f"{effective_qcol} {op} ?", [values[0]]
+        value = _scalar(values[0], col)
+        if value is None:
+            raise RequestError(
+                "Ordering comparisons require a non-null value.",
+                code="invalid_predicate", field=col,
+            )
+        return f"{effective_qcol} {op} ?", [value]
     if op == "|":
-        # Alternation: Germany|France|UK → col IN (?, ?, ?)
-        placeholders = ", ".join("?" * len(values))
-        return f"{effective_qcol} IN ({placeholders})", list(values)
+        alternatives = [_scalar(value, col) for value in values]
+        non_null = [value for value in alternatives if value is not None]
+        clauses: list[str] = []
+        if non_null:
+            placeholders = ", ".join("?" for _ in non_null)
+            clauses.append(f"{effective_qcol} IN ({placeholders})")
+        if None in alternatives:
+            clauses.append(f"{effective_qcol} IS NULL")
+        return "(" + " OR ".join(clauses) + ")", non_null
     if op == "~":
-        # Substring match: ~Corp → col LIKE '%Corp%'
-        return f"{effective_qcol} LIKE ?", [f"%{values[0]}%"]
+        operand = _scalar(values[0], col)
+        if operand is None:
+            raise RequestError(
+                "Substring matching requires a non-null value.",
+                code="invalid_predicate", field=col,
+            )
+        value = str(operand)
+        escaped = value.replace("!", "!!")
+        escaped = escaped.replace("%", "!%").replace("_", "!_")
+        return f"{effective_qcol} LIKE ? ESCAPE '!'", [f"%{escaped}%"]
     if op == "regex":
-        # Full-match regex via the REGEXP UDF registered in __init__.
-        return f"{effective_qcol} REGEXP ?", [values[0]]
+        pattern = str(values[0])
+        try:
+            re.compile(pattern)
+        except (re.error, OverflowError) as exc:
+            raise RequestError(
+                "Invalid regular expression.",
+                code="invalid_regex", field=col,
+                position=getattr(exc, "pos", None),
+            ) from exc
+        return f"{effective_qcol} REGEXP ?", [pattern]
 
     raise RequestError(
         f"Unsupported QBE operator '{op}'.",
@@ -187,3 +210,28 @@ def _collect_coercion(
         dbg.coercions.append(
             (col, f"LIKE on {jmd_type} (case-insensitive substring)")
         )
+
+
+def _scalar(value: object, field: str) -> object:
+    """Reject values SQLite cannot bind as scalar query operands."""
+    if (
+        value is None
+        or isinstance(value, (str, bool, int))
+        or isinstance(value, float) and math.isfinite(value)
+    ):
+        return value
+    raise RequestError(
+        "A query operand must be a finite JMD scalar.",
+        code="invalid_predicate", field=field,
+    )
+
+
+def build_lookup_where(filters: dict[str, Any]) -> tuple[str, list[Any]]:
+    """Use QBE equality semantics for exact reads, including null values."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    for key, value in filters.items():
+        clause, bound = _condition_to_sql(key, Condition("=", [value]))
+        clauses.append(clause)
+        params.extend(bound)
+    return " AND ".join(clauses), params

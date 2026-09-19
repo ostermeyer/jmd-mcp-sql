@@ -393,3 +393,79 @@ columns, default reconstruction, NULL predicate support, schema dependency
 preservation and identifier-addressing limitations remain open. Aggregates and
 joins retain their documented subset; this is not a complete SQL compiler.
 No commit, push, rollout or publication was performed.
+
+## Implementation follow-up: QBE predicates and result namespaces
+
+The preceding slice was subsequently committed on Andreas's request as
+2ef0a38231e52ffdffdc88c80eaf7154d8a86166. Before this follow-up,
+fresh origin fetches established the following baseline on 2026-09-19:
+
+| Repository | Branch / upstream | Exact local commit | Ahead / behind |
+| --- | --- | --- | --- |
+| jmd-mcp-sql | main / origin/main | 2ef0a38231e52ffdffdc88c80eaf7154d8a86166 | 1 / 0 |
+| jmd-spec | main / origin/main | dc516e5ba8f9a7b8b0baa12048fdd30b1c16e8c9 | 0 / 0 |
+| jmd-impl | main / origin/main | 4bdbb40ed5825b14604f0255434087b7d9ca0f18 | 0 / 0 |
+
+SQL origin/main remained aa2e10aa73ed9316b3e0cc1852ff50865956cfb1,
+an ancestor of the local commit; there was no divergence. The SQL worktree
+was clean. No submodules participate; the locked runtime dependency remains
+published jmd-format 0.10.3. No dependency or release version changed.
+
+Implemented:
+
+- A shared column namespace now validates projections, filters, sorting,
+  grouping and aggregate results. Aggregate names are retained during
+  compilation instead of reconstructed from SQL text.
+- Joined keys are coalesced only when every occurrence is constrained equal.
+  Other ambiguous names and duplicate aggregate outputs fail explicitly.
+  Count-only queries need not materialize ambiguous data columns.
+- Result dictionaries are built by position. SQLite Row's case-insensitive
+  named lookup can otherwise return the wrong value for case-distinct output
+  names. Duplicate exact output names are rejected before conversion.
+- HAVING terms are validated completely, including malformed/empty terms,
+  unknown outputs and placement without aggregation. Conditions refer to
+  compiled result expressions, avoiding aliases that shadow source columns.
+- Regex patterns are compiled before SQL execution, including against empty
+  tables. Invalid patterns never fall back to equality. NULL regex operands
+  retain SQL unknown truth values.
+- Null equality uses IS NULL, negation uses SQL NOT, and null alternatives
+  explicitly include IS NULL. Quoted "null" remains text. Ordering against
+  null is refused. Exact data lookups share null equality; mutation predicates
+  retain their previous contract pending the mutation discussion.
+- Contains escapes LIKE's wildcard characters, so percent and underscore
+  are literal substring characters. SQLite's default ASCII case folding is
+  documented; general Unicode case folding is not claimed.
+- Arithmetic uses a bounded syntax tree with resolved identifiers and trusted
+  operators, replacing text substitution. Original Unicode identifier spelling
+  is preserved despite Python AST normalization. This retains the existing
+  joined-aggregate subset; it does not introduce arbitrary SQL expressions.
+- Query structure now goes through the general JMD parser before the library's
+  conventional filter parser. This preserves quoted field names, rejects
+  duplicate fields and multiple roots, and correctly distinguishes an empty
+  body value (empty string) from null. Bare true flags belong to frontmatter,
+  not to the query body. Nested relational predicates remain unsupported.
+- Wildcard projection cannot suppress validation of an explicit unknown field.
+  Capabilities, README and CHANGELOG describe the resulting contract.
+
+The structural interpretation follows JMD v0.3.2 section 13 and the adopted
+conventional filter language in appendix A. SQLite remains the execution
+reference for NULL, NOT and LIKE; see
+[expressions](https://www.sqlite.org/lang_expr.html).
+The optional regex dialect is Python
+[regular expressions](https://docs.python.org/3/library/re.html), full-match.
+
+Qualification: Ruff clean; strict Mypy clean on 56 source files; **374 tests
+passed**. Final full gate run:
+a946c3430940cf8583c42e3eace75d834b16ea85c7bf34e339ebac09685d7367.
+The 110 additional cases cover ordinary, joined, grouped and joined/grouped
+queries, empty inputs, invalid predicates, ambiguous names, aggregate aliases,
+literal wildcards, Unicode identifiers and preservation of result values.
+All production modules remain below 500 lines; the largest is _ddl.py at 483.
+
+This closes the selected QBE predicate/namespace slice. It does not close the
+mutation operation/result contract, rowid-dependent echoes, delete cardinality,
+generated-column discovery, default reconstruction, schema dependencies or
+the previously documented identifier-addressing limits. Comma-separated
+control lists remain a limited grammar, not a general SQL expression parser.
+No jmd-impl source, runtime clone or client configuration was changed.
+This follow-up remains uncommitted; no push, rollout or publication occurred.

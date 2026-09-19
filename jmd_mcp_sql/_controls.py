@@ -43,7 +43,8 @@ _CONTROLS = (
       for func in ("sum", "avg", "min", "max")),
     Control("having", "string", _QUERY,
             "Comma-separated comparisons of aggregate result names,"
-            " e.g. count > 5. Result names use letters, digits, underscore."),
+            " e.g. count > 5. Names must resolve to aggregate results; all"
+            " comparisons are validated before execution."),
     Control("debug", "boolean|string",
             (*_READ, "write.data", "delete.delete"),
             "true enables all; or sql, timing, table, plan, filters, resolved,"

@@ -3,8 +3,7 @@
 
 from __future__ import annotations
 
-from jmd import JMDQueryParser
-
+from ._columns import column_namespace, selected_columns
 from ._context import TranslatorContext
 from ._controls import accepted_controls
 from ._debug import (
@@ -15,8 +14,8 @@ from ._debug import (
 )
 from ._errors import RequestError
 from ._filters import build_where_from_fields
-from ._parsing import parse_input
 from ._query_aggregates import _aggregate
+from ._query_input import parse_query
 from ._query_joins import _query_with_joins
 from ._query_parser import (
     _AGG_FUNCS,
@@ -50,15 +49,21 @@ def _query(ctx: TranslatorContext, jmd_source: str) -> str:
       dispatches to :meth:`_aggregate`.
     - ``select``: restrict returned columns.
     """
-    query_parser = JMDQueryParser()
-    doc = parse_input(query_parser.parse, jmd_source)
-    fm = query_parser.frontmatter
+    doc, fm = parse_query(jmd_source)
     dbg = _parse_debug(fm)
     ignored = _check_frontmatter(fm, _KNOWN_FM_READ_QUERY, "observable")
     projection = query_projection(doc.fields, fm)
     table = ctx.resolve_or_error(doc.label)
     if dbg.wants("table"):
         dbg.table = table.name
+
+    if "having" in fm and not (
+        "group" in fm or any(key in fm for key in _AGG_FUNCS)
+    ):
+        raise RequestError(
+            "having requires grouping or aggregate results.",
+            code="invalid_control", field="having",
+        )
 
     # JOIN mode.
     if "join" in fm:
@@ -98,19 +103,8 @@ def _query(ctx: TranslatorContext, jmd_source: str) -> str:
             dbg,
         )
 
-    # Apply select: column projection if requested.
-    select_clause = "*"
-    if projection:
-        sel_cols = projection
-        for col in sel_cols:
-            if col not in table_cols:
-                available = ", ".join(sorted(table_cols))
-                raise RequestError(
-                    f"Unknown column '{col}'"
-                    " in 'select'. "
-                    f"Available: {available}"
-                )
-        select_clause = ", ".join(_quote_identifier(c) for c in sel_cols)
+    namespace = column_namespace(c.name for c in table.columns)
+    select_clause = selected_columns(projection.resolve(namespace), namespace)
 
     base_sql = f"SELECT {select_clause} FROM {_quote_identifier(table.name)}"
     if where:

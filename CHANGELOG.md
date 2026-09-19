@@ -4,6 +4,22 @@ All notable changes to `jmd-mcp-sql` are documented here.
 
 ## Unreleased
 
+- Resolve query columns consistently across filters, projections, sorting,
+  grouping, aggregate expressions and HAVING. Reject ambiguous or duplicate
+  result names; coalesce only equijoin keys proven equal in every occurrence.
+- Compile simple and joined aggregates through one result namespace. HAVING
+  uses the aggregate expression even when its alias shadows a source column.
+- Validate regex, comparisons and bounded arithmetic before execution;
+  malformed expressions no longer disappear or fall back to literal equality.
+- Match null with IS NULL and !null with IS NOT NULL, including null
+  alternatives. Other negated predicates preserve SQL three-valued logic.
+  Exact reads share null-aware equality; mutation predicates are unchanged.
+- Treat percent and underscore literally in QBE substring searches.
+- Parse QBE structure and controls through the general JMD parser, then apply
+  the existing library condition dialect. Preserve empty-string predicates,
+  decoded keys and multiline values; reject malformed document structure.
+- Map result values by column position to preserve case-distinct output keys.
+
 - Add read("# Capabilities") as the database-independent discovery entry
   point, keeping the four-tool interface. Derive its control catalogue from
   the vocabulary used to validate requests.

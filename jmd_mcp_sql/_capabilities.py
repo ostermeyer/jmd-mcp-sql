@@ -75,16 +75,21 @@ def _capabilities() -> dict[str, object]:
             "request": "#? <Table> followed by field: expression",
             "combination": "All field predicates combine with AND.",
             "operators": [
-                {"syntax": "value", "meaning": "Equality with a bound value."},
+                {"syntax": "value", "meaning": "Equality with a bound value;"
+                 " null matches SQL NULL; quoted null is a string."},
                 {"syntax": ">value | >=value | <value | <=value",
                  "meaning": "Comparison; each expression uses one operator."},
-                {"syntax": "a|b|c", "meaning": "Alternatives (SQL IN)."},
+                {"syntax": "a|b|c", "meaning": "Alternatives; null alternatives"
+                 " also match SQL NULL."},
                 {"syntax": "~text", "meaning": "SQL LIKE substring matching;"
-                 " SQLite case rules apply, % and _ remain wildcards."},
+                 " SQLite case rules apply (ASCII case folding by default)."
+                 " Percent and underscore are literal characters."},
                 {"syntax": "~re:pattern", "meaning": "Python regular expression"
-                 " with full-match semantics."},
+                 " with full-match semantics. Invalid patterns are refused"
+                 " before execution, including on empty tables."},
                 {"syntax": "!expression", "meaning": "Negation; SQL NULL"
-                 " three-valued logic applies."},
+                 " three-valued logic applies. !null matches non-null values;"
+                 " other negated comparisons do not match NULL."},
                 {"syntax": "?", "meaning": "Project this field without"
                  " filtering; explicit projections limit output fields."},
                 {"syntax": "?: ?", "meaning": "Project all remaining fields."},
@@ -92,10 +97,12 @@ def _capabilities() -> dict[str, object]:
             "projection": "Use field: ? or select frontmatter. If both appear,"
             " they must request the same columns.",
             "joins": "Optional convenience. Select unambiguous columns;"
-            " table-qualified aliases are not part of the QBE interface.",
+            " equivalent join keys appear once, but unrelated duplicate"
+            " names are refused. Table-qualified aliases are not supported.",
             "aggregates": "Optional group, count, sum, avg, min, max"
             " and having."
-            " Projection and sorting refer to result names after aggregation.",
+            " Projection, sort and having refer to aggregate result names;"
+            " duplicate result names and malformed comparisons are refused.",
             "unsupported": "Nested object/array predicates have no relational"
             " mapping and are refused. QBE does not expose arbitrary SQL.",
         },
@@ -151,7 +158,6 @@ def _capabilities() -> dict[str, object]:
             " snapshots. WITHOUT ROWID tables need further qualification.",
             "Predicate deletes can affect multiple rows while echoing one.",
             "Generated columns are not fully represented by schema discovery.",
-            "Null equality currently follows SQL = NULL and does not match"
-            " nulls; IS NULL predicates are not yet exposed.",
+
         ],
     }

@@ -272,7 +272,22 @@ read("#? Orders\nFreight: > 50")
 read("#? Orders\nShipCountry: Germany|France|UK")
 ```
 
-**Filter rows — contains (case-insensitive substring):**
+**Filter rows — literal substring (SQLite's default ASCII case folding):**
+
+Percent and underscore are ordinary characters here, not SQL wildcards.
+An invalid regex is refused before execution rather than treated as text.
+
+`field: null` matches SQL NULL; `field: !null` matches non-null values.
+A quoted `"null"` remains a string, and a valueless query field (`field:`)
+is an empty-string condition. Other negated predicates follow SQL
+three-valued logic: `!Germany` does not include rows whose field is NULL.
+Alternatives such as `null|Germany` explicitly include NULL.
+
+Projection, sorting, grouping, filters and HAVING resolve names against the
+applicable source or aggregate-result namespace. Ambiguous joined columns
+require explicit unambiguous projection or separate queries. Equivalent join
+keys appear once. Malformed controls and duplicate result names are refused.
+
 
 ```text
 read("#? Customers\nCompanyName: ~Corp")

@@ -3,17 +3,35 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from jmd._query import QueryField
 
+from ._columns import Namespace, selected_columns
 from ._errors import RequestError
 from ._query_parser import _parse_select_cols
 
 
+@dataclass(frozen=True)
+class Projection:
+    """Keep explicit field checks even when the request projects everything."""
+
+    names: list[str]
+    all_fields: bool = False
+
+    def resolve(self, namespace: Namespace) -> list[str]:
+        """Validate requested fields before expanding the all-fields marker."""
+        if self.names:
+            selected_columns(self.names, namespace)
+        if self.all_fields or not self.names:
+            return list(namespace)
+        return self.names
+
+
 def query_projection(
     fields: list[Any], frontmatter: dict[str, Any]
-) -> list[str]:
+) -> Projection:
     """Select explicit output fields without treating them as predicates.
 
     Nested QBE scopes need a relationship mapping, which this flat SQL
@@ -42,5 +60,5 @@ def query_projection(
                 code="conflicting_projection",
                 suggestion="Use either select or field: ? for projection.",
             )
-        return selected
-    return [] if all_fields else list(dict.fromkeys(projected))
+        return Projection(selected)
+    return Projection(list(dict.fromkeys(projected)), all_fields)

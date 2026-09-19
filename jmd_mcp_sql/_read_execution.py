@@ -8,12 +8,12 @@ from typing import Any
 
 from jmd import serialize
 
+from ._columns import column_namespace, control_terms, resolve_column
 from ._context import TranslatorContext
 from ._debug import DebugInfo
 from ._errors import RequestError
 from ._parsing import integer_control
 from ._query_results import _paginated_jmd, _row_to_jmd, _rows_to_jmd
-from ._sql import _quote_identifier
 
 
 def count_requested(frontmatter: dict[str, Any]) -> bool:
@@ -31,10 +31,7 @@ def count_requested(frontmatter: dict[str, Any]) -> bool:
 def order_by(raw: object, columns: dict[str, str | None]) -> str:
     """Resolve a sort list to SQL without changing invalid directions."""
     parts: list[str] = []
-    for item in str(raw).split(","):
-        term = item.strip()
-        if not term:
-            continue
+    for term in control_terms(raw, "sort"):
         # Prefer the complete name, allowing columns whose name has spaces.
         name = term
         direction = "ASC"
@@ -42,20 +39,14 @@ def order_by(raw: object, columns: dict[str, str | None]) -> str:
             tokens = term.rsplit(None, 1)
             if len(tokens) == 2 and tokens[1].upper() in {"ASC", "DESC"}:
                 name, direction = tokens[0], tokens[1].upper()
-        if name not in columns or columns[name] is None:
-            raise RequestError(
-                f"Unknown or ambiguous sort column '{term}'.",
-                field="sort",
-                suggestion="Use an available column with optional asc or desc.",
-                available=sorted(name for name, ref in columns.items() if ref),
-            )
-        parts.append(f"{columns[name]} {direction}")
+        reference = resolve_column(name, columns, "sort")
+        parts.append(f"{reference} {direction}")
     return " ORDER BY " + ", ".join(parts) if parts else ""
 
 
 def result_namespace(columns: set[str]) -> dict[str, str | None]:
     """Quote result names for shared sorting and expression validation."""
-    return {name: _quote_identifier(name) for name in columns}
+    return column_namespace(columns)
 
 
 def execute_read(

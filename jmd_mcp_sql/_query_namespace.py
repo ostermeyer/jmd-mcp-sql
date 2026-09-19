@@ -16,48 +16,29 @@ def _build_col_namespace(
     join_infos: list[tuple[TableInfo, JoinSpec]],
     join_aliases: list[str],
 ) -> dict[str, str | None]:
-    """Build a column → qualified-reference mapping for a JOIN query.
+    """Coalesce a shared name only when every occurrence is an equijoin key.
 
-    Maps each column name visible in the joined query to a qualified
-    SQL reference like ``t0."OrderID"``.  Columns that appear in more
-    than one table (excluding equi-join keys, which are resolved to
-    the main table) map to ``None`` to signal ambiguity.
-
-    Join keys are always resolved to the main table so that WHERE
-    clause fragments generated from QBE filters reference a single
-    definitive source.
-
-    Args:
-        ctx: Translator context.
-        main_table: TableInfo for the primary (left-hand) table.
-        main_alias: SQL alias assigned to the primary table (``"t0"``).
-        join_infos: List of ``(TableInfo, JoinSpec)`` pairs, one per
-            JOIN clause.
-        join_aliases: SQL aliases for joined tables (``"t1"``, …).
-
-    Returns:
-        Dict mapping column name → qualified SQL reference, or
-        ``None`` for genuinely ambiguous columns.
+    A key used by one join can also occur as ordinary data in another
+    joined table. That occurrence is not constrained equal to the base key
+    and must keep the name ambiguous.
     """
-    join_keys = {spec.on_col for _, spec in join_infos}
-
-    # Map each column name to the list of aliases that own it.
-    col_alias_map: dict[str, list[str]] = {}
+    owners: dict[str, list[tuple[str, bool]]] = {}
     for col in main_table.columns:
-        col_alias_map.setdefault(col.name, []).append(main_alias)
-    for (joined_table, _spec), alias in zip(
-        join_infos, join_aliases, strict=True
-    ):
-        for col in joined_table.columns:
-            col_alias_map.setdefault(col.name, []).append(alias)
-
+        owners[col.name] = [(main_alias, True)]
+    for (table, spec), alias in zip(join_infos, join_aliases, strict=True):
+        for col in table.columns:
+            owners.setdefault(col.name, []).append(
+                (alias, col.name == spec.on_col)
+            )
     namespace: dict[str, str | None] = {}
-    for col_name, aliases in col_alias_map.items():
-        if col_name in join_keys:
-            # Join keys are unambiguously resolved to the main table.
-            namespace[col_name] = f"{main_alias}.{_quote_identifier(col_name)}"
-        elif len(aliases) == 1:
-            namespace[col_name] = f"{aliases[0]}.{_quote_identifier(col_name)}"
+    for name, sources in owners.items():
+        if len(sources) == 1:
+            namespace[name] = f"{sources[0][0]}.{_quote_identifier(name)}"
+        elif (
+            sources[0][0] == main_alias
+            and all(is_join_key for _, is_join_key in sources)
+        ):
+            namespace[name] = f"{main_alias}.{_quote_identifier(name)}"
         else:
-            namespace[col_name] = None  # Genuinely ambiguous.
+            namespace[name] = None
     return namespace
