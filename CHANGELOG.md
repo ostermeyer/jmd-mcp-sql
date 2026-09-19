@@ -2,6 +2,34 @@
 
 All notable changes to `jmd-mcp-sql` are documented here.
 
+## Unreleased
+
+- Add read("# Capabilities") as the database-independent discovery entry
+  point, keeping the four-tool interface. Derive its control catalogue from
+  the vocabulary used to validate requests.
+- Keep emitted server instructions and each tool description below 500
+  characters, pointing to Capabilities for the full supported contract.
+- Share read execution, counting, paging, sorting and diagnostics across
+  ordinary, joined and aggregate queries; honor count: false.
+- Support QBE field projection across query paths and filters on joined-table
+  columns. Reject unsupported nested predicates and invalid sort directions.
+- Serialize database status, diagnostics and ignored-control metadata through
+  JMD, preserving names and multiline values.
+- Enforce the open tool's Database data shape and path body placement; apply
+  declared unknown-control policies to schema operations too.
+- Qualify multi-step Northwind analysis using separate QBE queries and an
+  independent SQL result oracle.
+
+- Quote SQLite identifiers consistently during schema introspection, including
+  table and index names containing double quotes.
+- Serialize schema responses through JMD so column names, object listings,
+  and SQL text retain their values.
+- Preserve escaped identifier names while inspecting stored DDL and retain
+  composite primary-key order during schema roundtrips.
+- Preserve existing tables and views when their names collide with rebuild
+  staging objects; let SQLite reject the attempted CREATE.
+- Reject incompatible JMD document modes before executing database operations.
+
 ## 0.11.0 — 2026-05-03
 
 ### Full SQLite DDL surface via JMD `#!` documents

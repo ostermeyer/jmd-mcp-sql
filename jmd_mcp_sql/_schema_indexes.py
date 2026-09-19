@@ -7,7 +7,7 @@ import re
 import sqlite3
 from typing import Any
 
-from jmd import JMDParser, SchemaField, serialize
+from jmd import Envelope, JMDParser, SchemaField, serialize
 
 from ._context import TranslatorContext
 from ._ddl import (
@@ -145,21 +145,22 @@ def _read_index_doc(ctx: TranslatorContext, jmd_source: str) -> str:
             label="Error",
         )
     idx_name, table, sql = row[0], row[1], row[2]
-    info = ctx.conn.execute(f'PRAGMA index_info("{idx_name}")').fetchall()
+    info = ctx.conn.execute(
+        f"PRAGMA index_info({_quote_identifier(idx_name)})"
+    ).fetchall()
     cols = [r[2] for r in info]
     unique = bool(re.search(r"\bUNIQUE\b", sql, re.IGNORECASE))
     where = _index_where_clause(sql)
-    lines = [
-        "#! Index",
-        f"name: {idx_name}",
-        f"table: {table}",
-        f"columns: {', '.join(cols)}",
-    ]
+    document: dict[str, object] = {
+        "name": idx_name,
+        "table": table,
+        "columns": ", ".join(cols),
+    }
     if unique:
-        lines.append("unique: true")
+        document["unique"] = True
     if where:
-        lines.append(f"where: {where}")
-    return "\n".join(lines)
+        document["where"] = where
+    return serialize(Envelope(mode="schema", label="Index", value=document))
 
 
 def _delete_index_doc(

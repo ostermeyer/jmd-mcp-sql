@@ -1,6 +1,19 @@
 # jmd-mcp-sql
 
-MCP server that exposes a SQLite database through four JMD tools — a natural language database interface for LLM-driven workflows.
+A JMD demonstration server for relational data analysis through four MCP tools.
+QBE supplies compact datasets; the LLM combines results and develops its own
+analysis. The interface follows generic SQL concepts, with SQLite as its
+execution backend. Exposing every SQLite feature is not the objective.
+
+Start with `read("# Capabilities")` for the supported operations, controls,
+QBE syntax, response shapes, examples, and current limitations. Then inspect
+`read("#! Database")` and `read("#! <Table>")` for the actual database structure.
+Server instructions and each emitted tool description stay within 500
+characters; the returned discovery document carries the detailed contract.
+
+Northwind is the default analysis playground. See the
+[multi-query walkthrough](NORTHWIND-WALKTHROUGH.md) for exploring employee
+performance without requiring joins or aggregation in a single request.
 
 ## What is JMD?
 
@@ -27,7 +40,7 @@ definition.
 | Tool | `#` Data | `#?` Query | `#!` Schema | `#-` Delete |
 | --- | --- | --- | --- | --- |
 | `open` | Open database / show status | — | — | — |
-| `read` | SELECT by fields | SELECT with filters + aggregation | PRAGMA (describe table) | — |
+| `read` | Capabilities / exact lookup | QBE; optional joins and aggregation | Describe database objects | — |
 | `write` | INSERT OR REPLACE | — | CREATE / ALTER TABLE | — |
 | `delete` | — | — | DROP TABLE | DELETE WHERE |
 
@@ -268,14 +281,14 @@ read("#? Customers\nCompanyName: ~Corp")
 **Filter rows — regex pattern:**
 
 ```text
-read("#? Products\nProductName: ^Chai.*")
+read("#? Products\nProductName: ~re:Chai.*")
 ```
 
 **Filter rows — negation** (composes with any operator):
 
 ```text
 read("#? Orders\nShipCountry: !Germany")
-read("#? Products\nProductName: !^LEGACY.*")
+read("#? Products\nProductName: !~re:LEGACY.*")
 ```
 
 **Look up one record:**

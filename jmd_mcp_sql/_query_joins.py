@@ -5,20 +5,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from jmd import serialize
-
 from ._context import TranslatorContext
+from ._debug import DebugInfo
 from ._errors import RequestError
 from ._filters import build_where_from_fields
-from ._parsing import integer_control
 from ._query_aggregates import _aggregate_join
 from ._query_namespace import _build_col_namespace
 from ._query_parser import (
     _AGG_FUNCS,
     JoinSpec,
-    _parse_select_cols,
 )
-from ._query_results import _paginated_jmd, _rows_to_jmd
+from ._read_execution import count_requested, execute_read, order_by
 from ._sql import _quote_identifier
 from .schema import TableInfo
 
@@ -30,6 +27,8 @@ def _query_with_joins(
     fields: list[Any],
     fm: dict[str, Any],
     join_specs: list[JoinSpec],
+    dbg: DebugInfo,
+    projection: list[str],
 ) -> str:
     """Execute a QBE query that spans multiple tables via JOIN clauses.
 
@@ -45,6 +44,8 @@ def _query_with_joins(
         fields: Parsed query fields from JMDQueryParser.
         fm: Parsed frontmatter dict (must contain ``join``).
         join_specs: Parsed join specifications.
+        dbg: Collector shared with the enclosing query.
+        projection: Requested result columns, or all columns if empty.
 
     Returns:
         A JMD document string with the query result.
@@ -86,7 +87,7 @@ def _query_with_joins(
     all_cols = set(namespace.keys())
 
     where, params = build_where_from_fields(
-        ctx, fields, all_cols, col_namespace=namespace
+        ctx, fields, all_cols, col_namespace=namespace, dbg=dbg
     )
 
     # Build the FROM … JOIN … clause.
@@ -104,62 +105,34 @@ def _query_with_joins(
     # Aggregation mode.
     if "group" in fm or any(k in fm for k in _AGG_FUNCS):
         return _aggregate_join(
-            ctx, label, from_clause, where, params, fm, namespace
+            ctx, label, from_clause, where, params, fm, namespace, dbg,
+            projection,
         )
 
     # Plain SELECT mode.
-    select_clause: str
-    if "select" in fm:
-        sel_cols = _parse_select_cols(str(fm["select"]))
-        if sel_cols:
-            for col in sel_cols:
-                if col not in namespace:
-                    available = ", ".join(sorted(namespace.keys()))
-                    raise RequestError(
-                        f"Unknown column '{col}' in 'select'. "
-                        f"Available: {available}"
-                    )
-                if namespace[col] is None:
-                    raise RequestError(
-                        f"Ambiguous column '{col}' in 'select'. "
-                        f"Qualify with a table alias."
-                    )
-            select_clause = ", ".join(
-                f"{namespace[c]} AS {_quote_identifier(c)}" for c in sel_cols
-            )
-        else:
-            select_clause = "*"
-    else:
-        select_clause = "*"
+    select_clause = "*"
+    if projection:
+        for col in projection:
+            if col not in namespace or namespace[col] is None:
+                raise RequestError(
+                    f"Unknown or ambiguous column '{col}' in projection.",
+                    suggestion="Select unambiguous columns or query"
+                    " the tables separately.",
+                    available=sorted(
+                        name for name, ref in namespace.items() if ref
+                    ),
+                )
+        select_clause = ", ".join(
+            f"{namespace[c]} AS {_quote_identifier(c)}" for c in projection
+        )
 
     base_sql = f"SELECT {select_clause} FROM {from_clause}"
     if where:
         base_sql += f" WHERE {where}"
 
-    # count: true — return only the row count.
-    if "count" in fm:
-        count_sql = f"SELECT COUNT(*) FROM {from_clause}"
-        if where:
-            count_sql += f" WHERE {where}"
-        total = ctx.conn.execute(count_sql, params).fetchone()[0]
-        return f"count: {total}\n\n" + serialize({}, label=label)
-
-    page_size = (
-        integer_control(fm["page-size"], "page-size")
-        if "page-size" in fm
-        else 0
+    if "sort" in fm:
+        base_sql += order_by(fm["sort"], namespace)
+    return execute_read(
+        ctx, base_sql, params, label, fm, dbg,
+        count_only=count_requested(fm),
     )
-    if page_size > 0:
-        page = max(1, integer_control(fm.get("page", 1), "page"))
-        count_sql = f"SELECT COUNT(*) FROM {from_clause}"
-        if where:
-            count_sql += f" WHERE {where}"
-        total = ctx.conn.execute(count_sql, params).fetchone()[0]
-        offset = (page - 1) * page_size
-        rows = ctx.fetchall(
-            base_sql + f" LIMIT {page_size} OFFSET {offset}", params
-        )
-        return _paginated_jmd(ctx, rows, label, total, page, page_size)
-
-    rows = ctx.fetchall(base_sql, params)
-    return _rows_to_jmd(rows, label)

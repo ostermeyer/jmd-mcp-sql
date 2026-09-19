@@ -10,6 +10,8 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass, field
 
+from ._sql import _quote_identifier
+
 
 @dataclass
 class ColumnInfo:
@@ -17,7 +19,7 @@ class ColumnInfo:
 
     name: str
     type: str          # SQLite declared type, e.g. "TEXT", "INTEGER", "REAL"
-    primary_key: bool
+    primary_key: int   # 1-based key position, or 0 for a non-key column
     nullable: bool     # True when the column has no NOT NULL constraint
     # Raw default expression from PRAGMA dflt_value (e.g. "0",
     # "'pending'", or NULL when no default is declared).
@@ -35,7 +37,8 @@ class TableInfo:
     @property
     def primary_keys(self) -> list[str]:
         """Return the names of all primary-key columns."""
-        return [c.name for c in self.columns if c.primary_key]
+        keys = sorted(self.columns, key=lambda col: col.primary_key)
+        return [col.name for col in keys if col.primary_key]
 
 
 class SchemaInspector:
@@ -111,12 +114,12 @@ class SchemaInspector:
         for (table_name, obj_type) in cur.fetchall():
             # PRAGMA table_info returns one row per column:
             # (cid, name, type, notnull, dflt_value, pk)
-            cur.execute(f'PRAGMA table_info("{table_name}")')
+            cur.execute(f"PRAGMA table_info({_quote_identifier(table_name)})")
             columns = [
                 ColumnInfo(
                     name=row[1],
                     type=row[2],
-                    primary_key=bool(row[5]),  # pk > 0 means part of PK
+                    primary_key=row[5],
                     nullable=not row[3],        # notnull=1 → not nullable
                     default=row[4],            # raw dflt_value, may be None
                 )

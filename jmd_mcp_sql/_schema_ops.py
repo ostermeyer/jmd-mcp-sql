@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from jmd import JMDParser, SchemaField, serialize
+from jmd import Envelope, JMDParser, SchemaField, serialize
 
 from ._context import TranslatorContext, label_from_source
 from ._ddl import (
@@ -52,9 +52,8 @@ def _read_schema(ctx: TranslatorContext, jmd_source: str) -> str:
     constraints, and construct correctly-typed data documents.
 
     The special label ``Database`` (when no real table of that
-    name exists) returns a root-schema document that describes
-    the server's full capabilities — tables, supported
-    frontmatter keys, QBE operators, and tolerance policies.
+    name exists) lists database objects. Server controls and query
+    syntax are described separately by the Capabilities data document.
     """
     label = label_from_source(jmd_source)
 
@@ -94,10 +93,10 @@ def _read_schema(ctx: TranslatorContext, jmd_source: str) -> str:
             if cn:
                 column_part_by_name[cn] = p
 
-    pk_columns = [c for c in table.columns if c.primary_key]
+    pk_columns = table.primary_keys
     composite_pk = len(pk_columns) >= 2
 
-    lines = [f"#! {label}"]
+    document: dict[str, object] = {}
     for col in table.columns:
         jmd_type = _sqlite_type_to_jmd(col.type)
         modifiers: list[str] = []
@@ -122,79 +121,53 @@ def _read_schema(ctx: TranslatorContext, jmd_source: str) -> str:
             if col.default is not None
             else ""
         )
-        lines.append(f"{col.name}: {type_token}{suffix}{default_token}")
+        document[col.name] = f"{type_token}{suffix}{default_token}"
 
     if composite_pk:
-        lines.append("")
-        lines.append("## primary-key[]")
-        for pkc in pk_columns:
-            lines.append(f"- {pkc.name}")
+        document["primary-key"] = pk_columns
 
     uniques = _table_unique_constraints(ctx.conn, table.name)
     if uniques:
-        lines.append("")
-        lines.append("## unique[]")
-        for cols in uniques:
-            lines.append(f"- {', '.join(cols)}")
+        document["unique"] = [", ".join(cols) for cols in uniques]
 
     table_checks = _table_check_clauses(constraint_parts)
     if table_checks:
-        lines.append("")
-        lines.append("## check[]")
-        for chk in table_checks:
-            lines.append(f"- {chk}")
+        document["check"] = table_checks
 
     fks = _table_foreign_keys(ctx.conn, table.name)
     if fks:
-        lines.append("")
-        lines.append("## references[]")
-        for local, ftab, fcol in fks:
-            lines.append(f"- {local}: {ftab}.{fcol}")
+        document["references"] = [
+            f"{local}: {ftab}.{fcol}" for local, ftab, fcol in fks
+        ]
 
-    return "\n".join(lines)
+    return serialize(Envelope(mode="schema", label=label, value=document))
 
 
 def _read_root_schema(ctx: TranslatorContext) -> str:
     """Build the root-schema document for ``#! Database``.
 
-    The document describes this server's capabilities so that
-    an LLM can discover tables, frontmatter keys, filter
-    operators, and tolerance policies in a single call.
+    Lists tables, indexes, triggers and views in the current database.
+    Capabilities data provides the server-wide operation vocabulary.
     """
     tables = sorted(ctx.schema.tables().keys())
 
-    lines: list[str] = ["#! Database"]
-
-    # Tables — the only entity-level information about a
-    # Database.  Server capabilities (frontmatter keys, filter
-    # operators, tolerance policies, debug values) belong in
-    # the tool descriptions, not in entity schemas.
-    lines.append("## tables[]")
-    for t in tables:
-        lines.append(f"- {t}")
+    # Object names are JMD values, so serialization must preserve punctuation
+    # and type-looking names instead of assembling bare list items by hand.
+    document: dict[str, object] = {"tables": tables}
 
     indexes = _user_indexes(ctx.conn)
     if indexes:
-        lines.append("")
-        lines.append("## indexes[]")
-        for idx_name, _tbl in indexes:
-            lines.append(f"- {idx_name}")
+        document["indexes"] = [name for name, _table in indexes]
 
     triggers = _user_triggers(ctx.conn)
     if triggers:
-        lines.append("")
-        lines.append("## triggers[]")
-        for trg_name, _tbl in triggers:
-            lines.append(f"- {trg_name}")
+        document["triggers"] = [name for name, _table in triggers]
 
     views = _user_views(ctx.conn)
     if views:
-        lines.append("")
-        lines.append("## views[]")
-        for v_name in views:
-            lines.append(f"- {v_name}")
+        document["views"] = views
 
-    return "\n".join(lines)
+    return serialize(Envelope(mode="schema", label="Database", value=document))
 
 
 def _write_schema(ctx: TranslatorContext, jmd_source: str) -> str:

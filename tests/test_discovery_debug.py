@@ -244,7 +244,5 @@ class TestDebugMode:
         result = nw.read("debug: coercions\n\n#? Orders\nShipCountry: ~Germ")
         assert "debug-coercion-ShipCountry:" in result
 
-    # NOTE: debug info used to be documented in #! Database, but
-    # that mixed entity schema with server-meta info.  Debug is
-    # now documented in each tool's docstring — see the 'read',
-    # 'write', 'delete' descriptions in server.py.
+    # Debug controls are described by read("# Capabilities").
+    # Entity schemas remain separate from the server control catalogue.

@@ -17,6 +17,7 @@ from typing import Any
 from jmd import JMDDeleteParser, JMDParser, serialize
 
 from ._context import TranslatorContext, label_from_source
+from ._controls import accepted_controls
 from ._debug import (
     _check_frontmatter,
     _parse_debug,
@@ -25,27 +26,15 @@ from ._debug import (
 )
 from ._errors import RequestError
 from ._filters import build_where
-from ._parsing import integer_control, parse_input
+from ._parsing import parse_input
 from ._query_parser import _parse_select_cols
+from ._read_execution import count_requested, execute_read
 from ._sql import _quote_identifier
 from .schema import TableInfo
 
-_KNOWN_FM_READ_DATA: frozenset[str] = frozenset(
-    {
-        "page-size",
-        "page",
-        "count",
-        "select",
-        "debug",
-    }
-)
-_KNOWN_FM_WRITE: frozenset[str] = frozenset({"debug", "action"})
-_KNOWN_FM_DELETE: frozenset[str] = frozenset(
-    {
-        "confirm",
-        "debug",
-    }
-)
+_KNOWN_FM_READ_DATA = accepted_controls("read", "data")
+_KNOWN_FM_WRITE = accepted_controls("write", "data")
+_KNOWN_FM_DELETE = accepted_controls("delete", "delete")
 
 
 def _row_to_jmd(row: dict[str, Any], label: str) -> str:
@@ -56,25 +45,6 @@ def _row_to_jmd(row: dict[str, Any], label: str) -> str:
 def _rows_to_jmd(rows: list[dict[str, Any]], label: str) -> str:
     """Serialize a list of rows as a JMD array document."""
     return serialize(rows, label=label)
-
-
-def _paginated_jmd(
-    rows: list[dict[str, Any]],
-    label: str,
-    total: int,
-    page: int,
-    page_size: int,
-) -> str:
-    """Wrap a page of rows in a JMD doc with pagination frontmatter."""
-    pages = (total + page_size - 1) // page_size
-    fm = (
-        f"total: {total}\n"
-        f"page: {page}\n"
-        f"pages: {pages}\n"
-        f"page-size: {page_size}\n"
-    )
-    body = serialize({"data": rows}, label=label)
-    return fm + "\n" + body
 
 
 def read_data(ctx: TranslatorContext, jmd_source: str) -> str:
@@ -122,70 +92,14 @@ def read_data(ctx: TranslatorContext, jmd_source: str) -> str:
             select_clause = ", ".join(_quote_identifier(c) for c in sel_cols)
 
     base_sql = f"SELECT {select_clause} FROM {_quote_identifier(table.name)}"
-    count_sql = f"SELECT COUNT(*) FROM {_quote_identifier(table.name)}"
     if where:
         base_sql += f" WHERE {where}"
-        count_sql += f" WHERE {where}"
 
-    if "count" in fm:
-        t0 = time.perf_counter()
-        total = ctx.conn.execute(count_sql, params).fetchone()[0]
-        if dbg.active:
-            dbg.timing_ms = (time.perf_counter() - t0) * 1000
-            dbg.sql = count_sql
-        resp = f"count: {total}\n\n" + serialize({}, label=label)
-        return _prepend_debug(_prepend_ignored_keys(resp, ignored), dbg)
-
-    page_size = (
-        integer_control(fm["page-size"], "page-size")
-        if "page-size" in fm
-        else 0
+    response = execute_read(
+        ctx, base_sql, params, label, fm, dbg,
+        count_only=count_requested(fm), exact=True,
     )
-    if page_size > 0:
-        page = max(1, integer_control(fm.get("page", 1), "page"))
-        total = ctx.conn.execute(count_sql, params).fetchone()[0]
-        offset = (page - 1) * page_size
-        exec_sql = base_sql + f" LIMIT {page_size} OFFSET {offset}"
-        t0 = time.perf_counter()
-        rows = ctx.fetchall(exec_sql, params)
-        if dbg.active:
-            dbg.timing_ms = (time.perf_counter() - t0) * 1000
-            dbg.sql = exec_sql
-            if dbg.wants("plan"):
-                dbg.plan = ctx.explain(exec_sql, params)
-        return _prepend_debug(
-            _prepend_ignored_keys(
-                _paginated_jmd(rows, label, total, page, page_size),
-                ignored,
-            ),
-            dbg,
-        )
-
-    t0 = time.perf_counter()
-    rows = ctx.fetchall(base_sql, params)
-    if dbg.active:
-        dbg.timing_ms = (time.perf_counter() - t0) * 1000
-        dbg.sql = base_sql
-        if dbg.wants("plan"):
-            dbg.plan = ctx.explain(base_sql, params)
-    if not rows:
-        return serialize(
-            {
-                "status": 404,
-                "code": "not_found",
-                "message": f"No records found in {table.name}",
-            },
-            label="Error",
-        )
-    if len(rows) == 1:
-        return _prepend_debug(
-            _prepend_ignored_keys(_row_to_jmd(rows[0], label), ignored),
-            dbg,
-        )
-    return _prepend_debug(
-        _prepend_ignored_keys(_rows_to_jmd(rows, label), ignored),
-        dbg,
-    )
+    return _prepend_debug(_prepend_ignored_keys(response, ignored), dbg)
 
 
 def write_data(ctx: TranslatorContext, jmd_source: str) -> str:

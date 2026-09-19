@@ -72,19 +72,14 @@ def _rebuild_table(
     else:
         insert_sql = None
 
-    # Switch to autocommit so we drive the transaction by hand.
-    # SQLite supports DDL inside transactions; the legacy Python
-    # sqlite3 isolation modes implicit-commit on DDL otherwise.
+    # Use explicit transaction commands for the DDL sequence.
     old_iso = ctx.conn.isolation_level
     ctx.conn.isolation_level = None
     try:
         ctx.conn.execute("BEGIN IMMEDIATE")
         try:
-            # Defensive: drop any leftover staging table from a
-            # previous failed rebuild attempt.
-            ctx.conn.execute(
-                f"DROP TABLE IF EXISTS {_quote_identifier(staging_name)}"
-            )
+            # CREATE must fail on a collision: an existing object does not
+            # belong to this rebuild and must never be deleted as cleanup.
             ctx.conn.execute(create_staging_sql)
             if insert_sql is not None:
                 ctx.conn.execute(insert_sql)

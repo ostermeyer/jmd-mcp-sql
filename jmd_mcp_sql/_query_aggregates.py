@@ -6,16 +6,20 @@ from __future__ import annotations
 from typing import Any
 
 from ._context import TranslatorContext
+from ._debug import DebugInfo
 from ._errors import RequestError
-from ._parsing import integer_control
 from ._query_parser import (
     _AGG_FUNCS,
     _parse_agg_expr,
     _parse_comparison,
-    _parse_select_cols,
     _validate_and_qualify_expression,
 )
-from ._query_results import _paginated_jmd, _rows_to_jmd
+from ._read_execution import (
+    count_requested,
+    execute_read,
+    order_by,
+    result_namespace,
+)
 from ._sql import _quote_identifier
 from .schema import TableInfo
 
@@ -27,6 +31,8 @@ def _aggregate(
     where: str,
     where_params: list[Any],
     fm: dict[str, Any],
+    dbg: DebugInfo,
+    projection: list[str],
 ) -> str:
     """Build and execute a GROUP BY query from frontmatter aggregation keys.
 
@@ -82,7 +88,7 @@ def _aggregate(
                 group_cols.append(col)
                 select_parts.append(_quote_identifier(col))
 
-    if "count" in fm:
+    if count_requested(fm):
         select_parts.append("COUNT(*) AS count")
 
     for func in _AGG_FUNCS:
@@ -110,7 +116,7 @@ def _aggregate(
     # Used to validate order/having references, which must name a
     # result column, not an underlying table column.
     result_cols: set[str] = set(group_cols)
-    if "count" in fm:
+    if count_requested(fm):
         result_cols.add("count")
     for func in _AGG_FUNCS:
         if func not in fm:
@@ -154,61 +160,25 @@ def _aggregate(
     if having_clauses:
         sql += " HAVING " + " AND ".join(having_clauses)
 
-    order_parts: list[str] = []
     if "sort" in fm:
-        for item in str(fm["sort"]).split(","):
-            parts = item.strip().split()
-            if not parts:
-                continue
-            col = parts[0]
-            if col not in result_cols:
-                raise RequestError(
-                    f"Unknown result column '{col}' in 'order'. "
-                    f"Available: {', '.join(sorted(result_cols))}"
-                )
-            direction = parts[1].upper() if len(parts) > 1 else "ASC"
-            if direction not in ("ASC", "DESC"):
-                direction = "ASC"
-            order_parts.append(f"{col} {direction}")
-    if order_parts:
-        sql += " ORDER BY " + ", ".join(order_parts)
+        sql += order_by(fm["sort"], result_namespace(result_cols))
 
     all_params = where_params + having_params
 
     # select: post-fetch projection — filter rows to named columns.
-    sel_cols: list[str] = []
-    if "select" in fm:
-        sel_cols = _parse_select_cols(str(fm["select"]))
-        if sel_cols:
-            for col in sel_cols:
-                if col not in result_cols:
-                    available = ", ".join(sorted(result_cols))
-                    raise RequestError(
-                        f"Unknown result column '{col}' in 'select'. "
-                        f"Available: {available}"
-                    )
-
-    page_size = (
-        integer_control(fm["page-size"], "page-size")
-        if "page-size" in fm
-        else 0
-    )
-    if page_size > 0:
-        page = max(1, integer_control(fm.get("page", 1), "page"))
-        count_sql = f"SELECT COUNT(*) FROM ({sql})"
-        total = ctx.conn.execute(count_sql, all_params).fetchone()[0]
-        offset = (page - 1) * page_size
-        rows = ctx.fetchall(
-            sql + f" LIMIT {page_size} OFFSET {offset}", all_params
-        )
-        if sel_cols:
-            rows = [{k: r[k] for k in sel_cols} for r in rows]
-        return _paginated_jmd(ctx, rows, label, total, page, page_size)
-
-    rows = ctx.fetchall(sql, all_params)
+    sel_cols = projection
     if sel_cols:
-        rows = [{k: r[k] for k in sel_cols} for r in rows]
-    return _rows_to_jmd(rows, label)
+        for col in sel_cols:
+            if col not in result_cols:
+                available = ", ".join(sorted(result_cols))
+                raise RequestError(
+                    f"Unknown result column '{col}' in 'select'. "
+                    f"Available: {available}"
+                )
+
+    return execute_read(
+        ctx, sql, all_params, label, fm, dbg, projection=sel_cols,
+    )
 
 
 def _aggregate_join(
@@ -219,6 +189,8 @@ def _aggregate_join(
     where_params: list[Any],
     fm: dict[str, Any],
     namespace: dict[str, str | None],
+    dbg: DebugInfo,
+    projection: list[str],
 ) -> str:
     """Build and execute a GROUP BY query over a multi-table FROM clause.
 
@@ -237,6 +209,8 @@ def _aggregate_join(
         where: Pre-built WHERE clause string (may be empty).
         where_params: Bind parameters for the WHERE clause.
         fm: Parsed frontmatter dict.
+        dbg: Collector shared with the enclosing query.
+        projection: Requested result columns, or all columns if empty.
         namespace: Column → qualified-reference mapping from
             :meth:`_build_col_namespace`.
 
@@ -263,17 +237,17 @@ def _aggregate_join(
             if namespace[col] is None:
                 raise RequestError(
                     f"Ambiguous column '{col}' in 'group'. "
-                    f"Qualify with a table alias."
+                    "Use unambiguous columns or query the tables separately."
                 )
             group_cols.append(col)
             qualified = namespace[col]
             select_parts.append(f"{qualified} AS {_quote_identifier(col)}")
 
-    if "count" in fm:
+    if count_requested(fm):
         select_parts.append("COUNT(*) AS count")
 
     result_cols: set[str] = set(group_cols)
-    if "count" in fm:
+    if count_requested(fm):
         result_cols.add("count")
 
     for func in _AGG_FUNCS:
@@ -330,58 +304,22 @@ def _aggregate_join(
     if having_clauses:
         sql += " HAVING " + " AND ".join(having_clauses)
 
-    order_parts: list[str] = []
     if "sort" in fm:
-        for item in str(fm["sort"]).split(","):
-            parts = item.strip().split()
-            if not parts:
-                continue
-            col = parts[0]
-            if col not in result_cols:
-                raise RequestError(
-                    f"Unknown result column '{col}' in 'order'. "
-                    f"Available: {', '.join(sorted(result_cols))}"
-                )
-            direction = parts[1].upper() if len(parts) > 1 else "ASC"
-            if direction not in ("ASC", "DESC"):
-                direction = "ASC"
-            order_parts.append(f"{col} {direction}")
-    if order_parts:
-        sql += " ORDER BY " + ", ".join(order_parts)
+        sql += order_by(fm["sort"], result_namespace(result_cols))
 
     all_params = where_params + having_params
 
     # select: post-fetch projection.
-    sel_cols: list[str] = []
-    if "select" in fm:
-        sel_cols = _parse_select_cols(str(fm["select"]))
-        if sel_cols:
-            for col in sel_cols:
-                if col not in result_cols:
-                    available = ", ".join(sorted(result_cols))
-                    raise RequestError(
-                        f"Unknown result column '{col}' in 'select'. "
-                        f"Available: {available}"
-                    )
-
-    page_size = (
-        integer_control(fm["page-size"], "page-size")
-        if "page-size" in fm
-        else 0
-    )
-    if page_size > 0:
-        page = max(1, integer_control(fm.get("page", 1), "page"))
-        count_sql = f"SELECT COUNT(*) FROM ({sql})"
-        total = ctx.conn.execute(count_sql, all_params).fetchone()[0]
-        offset = (page - 1) * page_size
-        rows = ctx.fetchall(
-            sql + f" LIMIT {page_size} OFFSET {offset}", all_params
-        )
-        if sel_cols:
-            rows = [{k: r[k] for k in sel_cols} for r in rows]
-        return _paginated_jmd(ctx, rows, label, total, page, page_size)
-
-    rows = ctx.fetchall(sql, all_params)
+    sel_cols = projection
     if sel_cols:
-        rows = [{k: r[k] for k in sel_cols} for r in rows]
-    return _rows_to_jmd(rows, label)
+        for col in sel_cols:
+            if col not in result_cols:
+                available = ", ".join(sorted(result_cols))
+                raise RequestError(
+                    f"Unknown result column '{col}' in 'select'. "
+                    f"Available: {available}"
+                )
+
+    return execute_read(
+        ctx, sql, all_params, label, fm, dbg, projection=sel_cols,
+    )

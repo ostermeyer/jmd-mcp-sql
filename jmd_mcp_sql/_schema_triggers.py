@@ -6,7 +6,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from jmd import JMDParser, serialize
+from jmd import Envelope, JMDParser, serialize
 
 from ._context import TranslatorContext
 from ._ddl import (
@@ -128,24 +128,16 @@ def _read_trigger_doc(ctx: TranslatorContext, jmd_source: str) -> str:
             },
             label="Error",
         )
-    lines = [
-        "#! Trigger",
-        f"name: {parsed['name']}",
-        f"table: {parsed['table']}",
-        f"when: {parsed['when']}",
-        f"event: {parsed['event']}",
-    ]
+    document = {
+        "name": parsed["name"],
+        "table": parsed["table"],
+        "when": parsed["when"],
+        "event": parsed["event"],
+    }
     if parsed["condition"]:
-        lines.append(f"condition: {parsed['condition']}")
-    # Body is multi-line; use JMD JSON-escape form.
-    body_escaped = (
-        parsed["body"]
-        .replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("\n", "\\n")
-    )
-    lines.append(f'body: "{body_escaped}"')
-    return "\n".join(lines)
+        document["condition"] = parsed["condition"]
+    document["body"] = parsed["body"]
+    return serialize(Envelope(mode="schema", label="Trigger", value=document))
 
 
 def _delete_trigger_doc(

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from jmd import JMDParser
 
 from jmd_mcp_sql import config as config_mod
 from jmd_mcp_sql import server
@@ -125,7 +126,7 @@ class TestOpenDb:
         result = server._open_db(db)
 
         assert db.exists()
-        assert "created: true" in result
+        assert JMDParser().parse(result).frontmatter["created"] is True
         assert "table-count: 0" in result
 
     def test_open_switches_db(self, tmp_path: Path) -> None:

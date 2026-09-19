@@ -106,23 +106,18 @@ def _coerce_bool(value: Any) -> bool:
 
 
 def _split_top_level(body: str) -> list[str]:
-    """Split a string on top-level commas (depth-0 in parens).
-
-    Used to parse CREATE TABLE bodies into column-defs and
-    table-level constraint clauses.
-    """
+    """Split SQL fragments without splitting quoted names or nested calls."""
     parts: list[str] = []
     depth = 0
+    quote: str | None = None
     cur: list[str] = []
-    in_string = False
     for ch in body:
-        if ch == "'" and not in_string:
-            in_string = True
+        if quote is not None:
             cur.append(ch)
-        elif ch == "'" and in_string:
-            in_string = False
-            cur.append(ch)
-        elif in_string:
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"', "`", "["):
+            quote = "]" if ch == "[" else ch
             cur.append(ch)
         elif ch == "(":
             depth += 1
@@ -166,9 +161,9 @@ def _extract_create_table_body(create_sql: str) -> str:
 
 def _column_part_name(part: str) -> str | None:
     """Pull the column name from a column-def part (quoted or bare)."""
-    m = re.match(r"^\s*\"([^\"]+)\"", part)
+    m = re.match(r'^\s*"((?:[^"]|"")*)"', part)
     if m:
-        return m.group(1)
+        return m.group(1).replace('""', '"')
     m = re.match(r"^\s*([A-Za-z_][\w]*)", part)
     return m.group(1) if m else None
 
@@ -176,7 +171,8 @@ def _column_part_name(part: str) -> str | None:
 def _column_enum_values(col_part: str, col_name: str) -> list[str] | None:
     """Pull values from a column-level ``CHECK (col IN (...))`` clause."""
     pattern = (
-        r"CHECK\s*\(\s*\"" + re.escape(col_name) + r"\"\s+IN\s*\("
+        r"CHECK\s*\(\s*" + re.escape(_quote_identifier(col_name))
+        + r"\s+IN\s*\("
         r"([^)]+)\)\s*\)"
     )
     m = re.search(pattern, col_part, re.IGNORECASE)
@@ -218,7 +214,7 @@ def _table_unique_constraints(
         if not bool(row[2]) or row[3] != "u":
             continue
         info = conn.execute(
-            f'PRAGMA index_info("{row[1]}")'
+            f"PRAGMA index_info({_quote_identifier(row[1])})"
         ).fetchall()
         # info: (seqno, cid, name)
         out.append([r[2] for r in info])
@@ -303,10 +299,10 @@ def _build_create_trigger_sql(
 
 
 _TRIGGER_RE = re.compile(
-    r"^CREATE\s+TRIGGER\s+(?:\"([^\"]+)\"|(\w+))\s+"
+    r'^CREATE\s+TRIGGER\s+(?:"((?:[^"]|"")*)"|(\w+))\s+'
     r"(BEFORE|AFTER|INSTEAD\s+OF)\s+"
     r"(INSERT|DELETE|UPDATE(?:\s+OF\s+[\w,\s\"]+)?)\s+"
-    r"ON\s+(?:\"([^\"]+)\"|(\w+))\s+"
+    r'ON\s+(?:"((?:[^"]|"")*)"|(\w+))\s+'
     r"(?:FOR\s+EACH\s+ROW\s+)?"
     r"(?:WHEN\s+(.+?)\s+)?"
     r"BEGIN\s+(.+?)\s+END\s*;?\s*$",
@@ -319,10 +315,10 @@ def _parse_trigger_sql(sql: str) -> dict[str, Any] | None:
     m = _TRIGGER_RE.match(sql.strip())
     if not m:
         return None
-    name = m.group(1) or m.group(2) or ""
+    name = (m.group(1) or m.group(2) or "").replace('""', '"')
     when_kw = m.group(3).upper().replace("  ", " ")
     event = re.sub(r"\s+", " ", m.group(4).strip()).upper()
-    table = m.group(5) or m.group(6) or ""
+    table = (m.group(5) or m.group(6) or "").replace('""', '"')
     condition = m.group(7).strip() if m.group(7) else None
     body = m.group(8).strip()
     return {
@@ -376,7 +372,7 @@ def _build_create_virtual_table_sql(
 
 
 _VIRTUAL_TABLE_RE = re.compile(
-    r"^\s*CREATE\s+VIRTUAL\s+TABLE\s+(?:\"[^\"]+\"|\w+)"
+    r'^\s*CREATE\s+VIRTUAL\s+TABLE\s+(?:"(?:[^"]|"")*"|\w+)'
     r"\s+USING\s+(\w+)\s*\((.*)\)\s*;?\s*$",
     re.IGNORECASE | re.DOTALL,
 )
@@ -404,22 +400,17 @@ def _parse_virtual_table(
 
 
 def _is_unindexed_arg(arg: str) -> tuple[str, bool] | None:
-    """Classify a virtual-table arg as a column declaration.
-
-    Returns (column_name, is_unindexed) for column args, None if
-    the arg looks like a module option (contains ``=``).
-    """
-    if "=" in arg:
+    """Return a virtual column and its modifier, or None for an option."""
+    match = re.fullmatch(
+        r'\s*(?:"((?:[^"]|"")*)"|([^\s=]+))\s*(UNINDEXED)?\s*',
+        arg,
+        re.IGNORECASE,
+    )
+    if match is None:
         return None
-    s = arg.strip()
-    unindexed = False
-    if re.search(r"\bUNINDEXED\b", s, re.IGNORECASE):
-        s = re.sub(r"\s*UNINDEXED\s*", "", s, flags=re.IGNORECASE)
-        unindexed = True
-    s = s.strip()
-    if s.startswith('"') and s.endswith('"'):
-        s = s[1:-1]
-    return s, unindexed
+    quoted, bare, modifier = match.groups()
+    name = quoted.replace('""', '"') if quoted is not None else bare
+    return name, modifier is not None
 
 
 def _user_views(conn: sqlite3.Connection) -> list[str]:
@@ -433,7 +424,7 @@ def _user_views(conn: sqlite3.Connection) -> list[str]:
 
 
 _VIEW_RE = re.compile(
-    r"^CREATE\s+VIEW\s+(?:\"([^\"]+)\"|(\w+))\s+AS\s+(.+?)\s*;?\s*$",
+    r'^CREATE\s+VIEW\s+(?:"((?:[^"]|"")*)"|(\w+))\s+AS\s+(.+?)\s*;?\s*$',
     re.IGNORECASE | re.DOTALL,
 )
 

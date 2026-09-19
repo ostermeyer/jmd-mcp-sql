@@ -5,7 +5,7 @@ Pure-function module. Parses the frontmatter values that drive the
 ``#?`` query mode (``select:``, ``join:``, aggregate / ``having:``
 conditions) and validates inline expressions before they are
 folded into a SQL SELECT. Also hosts the SQLite ``REGEXP``
-function used for the ``^``-prefixed QBE filter operator.
+function used for the ``~re:``-prefixed QBE filter operator.
 
 Companion to :mod:`_ddl`. Imported by :mod:`translator` and the
 query-ops methods on :class:`SQLTranslator`.

@@ -6,7 +6,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from jmd import SchemaField, serialize
+from jmd import Envelope, SchemaField, serialize
 
 from ._context import TranslatorContext
 from ._ddl import (
@@ -193,20 +193,13 @@ def _read_virtual_table(
             cname, is_uni = cls
             if is_uni:
                 unindexed.append(cname)
-    lines = [f"#! {label}", f"using: {module}"]
-    for col in table.columns:
-        lines.append(f"{col.name}: string")
+    document: dict[str, object] = {"using": module}
+    document.update({col.name: "string" for col in table.columns})
     if unindexed:
-        lines.append("")
-        lines.append("## unindexed[]")
-        for u in unindexed:
-            lines.append(f"- {u}")
+        document["unindexed"] = unindexed
     if options:
-        lines.append("")
-        lines.append("## options[]")
-        for o in options:
-            lines.append(f'- "{o}"')
-    return "\n".join(lines)
+        document["options"] = options
+    return serialize(Envelope(mode="schema", label=label, value=document))
 
 
 def _create_virtual_table(

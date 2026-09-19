@@ -7,8 +7,6 @@ from typing import Any
 
 from jmd import serialize
 
-from ._context import TranslatorContext
-
 
 def _row_to_jmd(row: dict[str, Any], label: str) -> str:
     """Serialize a single result row as a JMD data document."""
@@ -21,26 +19,20 @@ def _rows_to_jmd(rows: list[dict[str, Any]], label: str) -> str:
 
 
 def _paginated_jmd(
-    ctx: TranslatorContext,
     rows: list[dict[str, Any]],
     label: str,
     total: int,
     page: int,
     page_size: int,
 ) -> str:
-    """Wrap a page of rows in a JMD document with pagination frontmatter.
-
-    Pagination metadata is emitted *before* the root heading so that
-    it is structurally distinct from body fields and immediately
-    available to the next agent in the pipeline as document-level
-    metadata (see JMD spec §3.5, §16).
-    """
-    pages = (total + page_size - 1) // page_size
-    fm = (
-        f"total: {total}\n"
-        f"page: {page}\n"
-        f"pages: {pages}\n"
-        f"page-size: {page_size}\n"
+    """Serialize a page with result metadata in canonical frontmatter."""
+    return serialize(
+        {"data": rows},
+        label=label,
+        frontmatter={
+            "total": total,
+            "page": page,
+            "pages": (total + page_size - 1) // page_size,
+            "page-size": page_size,
+        },
     )
-    body = serialize({"data": rows}, label=label)
-    return fm + "\n" + body

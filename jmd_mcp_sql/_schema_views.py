@@ -6,7 +6,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from jmd import JMDParser, serialize
+from jmd import Envelope, JMDParser, serialize
 
 from ._context import TranslatorContext
 from ._ddl import (
@@ -83,18 +83,13 @@ def _read_view_doc(ctx: TranslatorContext, jmd_source: str) -> str:
             },
             label="Error",
         )
-    # Multi-line bodies survive via JMD JSON-escape.
-    select_escaped = (
-        select_body.replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("\n", "\\n")
+    return serialize(
+        Envelope(
+            mode="schema",
+            label="View",
+            value={"name": name, "select": select_body},
+        )
     )
-    lines = [
-        "#! View",
-        f"name: {name}",
-        f'select: "{select_escaped}"',
-    ]
-    return "\n".join(lines)
 
 
 def _delete_view_doc(

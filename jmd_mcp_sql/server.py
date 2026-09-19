@@ -28,11 +28,12 @@ from __future__ import annotations
 import argparse
 import sqlite3
 from pathlib import Path
-from typing import Any
 
 from jmd import JMDParser, serialize
 from mcp.server.fastmcp import FastMCP
 
+from ._capabilities import capabilities_response
+from ._controls import accepted_controls
 from ._debug import (
     _check_frontmatter,
     _prepend_ignored_keys,
@@ -42,7 +43,14 @@ from ._parsing import parse_input
 from .config import load as load_config
 from .translator import SQLTranslator
 
-_INSTRUCTIONS = 'This is JMD not SQL. Read "#! Database" to learn how.'
+_INSTRUCTIONS = (
+    'Explore relational data with JMD and QBE. Read "# Capabilities" for'
+    ' supported operations, controls, examples and limits; read "#! Database"'
+    ' and "#! <Table>" for database discovery. Put controls before the root'
+    ' heading and fields below it. Use small projected queries and complete'
+    ' pagination; combine results by keys and explain your analysis criteria.'
+    ' Northwind is a playground, including employee-of-the-month analysis.'
+)
 
 # Global FastMCP instance.  Tool functions are registered via @mcp.tool()
 # decorators below and become available to the MCP host on connection.
@@ -137,53 +145,51 @@ def _db_status(*, created: bool = False) -> str:
     tables = _t()._schema.tables()
     table_names = sorted(tables.keys())
 
-    # --- frontmatter (transport metadata) ---
-    parts: list[str] = [f"path: {_db_path}"]
-    parts.append(f"table-count: {len(table_names)}")
+    metadata: dict[str, object] = {
+        "path": str(_db_path), "table-count": len(table_names),
+    }
     if created:
-        parts.append("created: true")
-    parts.append("")  # blank line separates frontmatter from heading
-
-    # --- body ---
-    parts.append("# Database")
-    if table_names:
-        parts.append("## tables[]")
-        for name in table_names:
-            parts.append(f"- {name}")
-
-    return "\n".join(parts) + "\n"
+        metadata["created"] = True
+    return serialize(
+        {"tables": table_names}, label="Database", frontmatter=metadata
+    )
 
 
 @mcp.tool(name="open")
 @boundary
 def open_database(document: str) -> str:
-    """Open a SQLite database or inspect the current one.
+    """Open a SQLite database with # Database and path in the body.
 
-    Open (# Database with path):
-
-        # Database
-        path: /path/to/mydb.db
-
-    If the file does not exist, it is CREATED as an empty
-    database and the response contains ``created: true``.
-
-    Inspect (# Database with no fields):
-
-        # Database
-
-    Returns path, table count, and a list of all tables.
-
-    Frontmatter policy: observable tolerance — unknown keys are
-    echoed in the response as 'ignored-keys: ...'.
+    Without path, inspect the current database. Missing files are created;
+    opening another file replaces the active connection. Returns database
+    metadata and table names. Read "# Capabilities" for the server contract.
     """
     parser = JMDParser()
-    parsed: Any = parse_input(parser.parse, document).value
+    envelope = parse_input(parser.parse, document)
+    parsed = envelope.value
+    if envelope.mode != "data" or envelope.label != "Database":
+        raise RequestError(
+            "open requires a # Database data document.",
+            code="invalid_document_mode",
+        )
+    if not isinstance(parsed, dict) or set(parsed) - {"path"}:
+        raise RequestError(
+            "Database accepts only an optional path body field.",
+            code="invalid_request",
+        )
+    if "path" in envelope.frontmatter:
+        raise RequestError(
+            "path belongs in the body below # Database.",
+            code="misplaced_field", field="path", placement="body",
+        )
     ignored = _check_frontmatter(
-        parser.frontmatter,
-        frozenset({"path"}),
-        "observable",
+        envelope.frontmatter, accepted_controls("open", "data"), "observable"
     )
-    path_value = parsed.get("path") if isinstance(parsed, dict) else None
+    path_value = parsed.get("path")
+    if path_value is not None and not isinstance(path_value, str):
+        raise RequestError(
+            "path must be a string.", code="invalid_request", field="path"
+        )
 
     if path_value is None:
         # Status query.
@@ -205,143 +211,28 @@ def open_database(document: str) -> str:
 @mcp.tool()
 @boundary
 def read(document: str) -> str:
-    """Read records or schema via a JMD document (https://github.com/ostermeyer/jmd-spec).
+    """Read "# Capabilities" for operations, controls, QBE syntax and limits.
 
-    Data (# Label): exact-match lookup.
-
-        # Order
-        id: 42
-
-    Query (#? Label): QBE filter; optional pagination, projection,
-    aggregation, and JOIN.
-
-        #? Order
-        status: pending
-
-    Schema (#! Label): describe the table — columns, types,
-    modifiers, and any sub-section constraints.
-
-        #! Order
-
-    Reserved DDL-object labels (dispatch to per-kind shape unless a
-    real table by that name exists):
-
-        #! Database              list tables, indexes, triggers, views
-        #! Index / name: foo     index: table, columns, unique, where
-        #! Trigger / name: foo   trigger: when, event, condition, body
-        #! View / name: foo      view: select
-
-    QBE operators in #? bodies:
-      =   equality (default)
-      >   greater than       >=  greater or equal
-      <   less than          <=  less or equal
-      |   alternation (OR), e.g. 'Germany|France'
-      ~   substring (case-insensitive), e.g. '~Corp'
-      ^   regex (implicit full-match anchoring)
-      !   negation, composable with any operator
-
-    Frontmatter keys:
-      page-size, page      pagination
-      count                return only the row count
-      select               projection (comma-separated columns)
-      join                 cross-table JOIN, e.g. 'Table on Col'
-      sum, avg, min, max   aggregations with optional 'as alias'
-      group, having, sort  GROUP BY / HAVING / ORDER BY
-
-    Frontmatter policy: observable tolerance — unknown keys are
-    echoed back as 'ignored-keys: …'.
-    Debug: 'debug: sql, timing, table, plan, filters, resolved,
-    coercions' (composable; 'debug: true' enables all).
+    "#! Database" lists objects; "#! <Table>" describes columns.
+    "# <Table>" performs exact lookup; "#? <Table>" applies QBE.
+    Controls such as select, sort, page-size and page precede the heading.
+    Combine small query results by keys for analysis.
     """
+    discovery = capabilities_response(document)
+    if discovery is not None:
+        return discovery
     return _t().read(document)
 
 
 @mcp.tool()
 @boundary
 def write(document: str) -> str:
-    r"""Write a record or define a DDL object (https://github.com/ostermeyer/jmd-spec).
+    """Write JMD data (# Table or # Table[]) using INSERT OR REPLACE.
 
-    Data (# Label): INSERT OR REPLACE one record.
-
-        # Order
-        id: 42
-        status: shipped
-        total: 149.99
-
-    Bulk insert (# Label[]):
-
-        # Order[]
-        - id: 42
-          status: shipped
-        - id: 43
-          status: pending
-
-    Schema (#! Label): full SQLite DDL surface.
-
-    Per-column types: integer, float, string, boolean (int in SQLite).
-    Per-column modifiers:
-      readonly         primary key (single-col); do not supply on insert
-      optional         NULL allowed
-      = <expr>         DEFAULT value (number, string, CURRENT_TIMESTAMP)
-      a|b|c            enum form — generates a CHECK (col IN (…))
-
-        #! Order
-        id: integer readonly
-        status: pending|shipped|cancelled
-        total: float = 0
-        customer_id: integer
-
-    Table-level constraints as sub-sections:
-      ## primary-key[]   composite PK (column names)
-      ## unique[]        UNIQUE constraints (each entry one or more cols)
-      ## check[]         raw CHECK expressions
-      ## references[]    single-col FKs in form 'local: Table.foreign'
-
-    Inline DDL objects under #! Table (created atomically with the table):
-      ## Index[]    name, columns, optional unique / where
-      ## Trigger[]  name, when, event, body, optional condition
-
-    Top-level DDL-object documents:
-
-        #! Index
-        name: idx_order_status
-        table: Order
-        columns: status
-        unique: false
-        where: deleted_at IS NULL
-
-        #! Trigger
-        name: trg_log_orders
-        table: Order
-        when: AFTER          # BEFORE | AFTER | INSTEAD OF
-        event: INSERT        # INSERT | UPDATE [OF cols] | DELETE
-        condition: NEW.status = 'pending'
-        body: "INSERT INTO Log(msg) VALUES ('x');"
-
-        #! View
-        name: PendingOrders
-        select: "SELECT id FROM \\\"Order\\\" WHERE status='pending'"
-
-    Virtual tables — `using: <module>` modifier on #! Table:
-
-        #! Notes
-        using: fts5
-        title: string
-        body: string
-        ## unindexed[]
-        - memory_id
-        ## options[]
-        - "tokenize = 'porter unicode61'"
-
-    Existing tables: writes are additive — only new columns are added.
-    Constraint or column-type changes need 'action: rebuild' frontmatter,
-    which runs the SQLite table-rebuild dance atomically (data preserved
-    over the column intersection; pre-existing dependent indexes and
-    triggers must be redeclared inline in the rebuild document).
-
-    Frontmatter policy: observable tolerance.
-    Frontmatter keys: action (= 'rebuild'), debug.
-    Debug: 'debug: sql, timing, table'.
+    Omitted fields are not preserved as a partial update. Schema documents
+    (#! Table) create tables or add columns; existing definitions are not
+    implicitly altered. Read "# Capabilities" before using schema changes
+    or optional DDL objects.
     """
     return _t().write(document)
 
@@ -349,49 +240,12 @@ def write(document: str) -> str:
 @mcp.tool()
 @boundary
 def delete(document: str) -> str:
-    """Delete records or drop a DDL object (https://github.com/ostermeyer/jmd-spec).
+    """Delete matching records with #- Table and body fields.
 
-    Delete (#- Label): filter-based delete (≥1 field required).
-
-        #- Order
-        id: 42
-
-    Bulk delete (#- Label[]): primary-key list (or objects for
-    composite keys).
-
-        #- Order[]
-        - 42
-        - 43
-
-    Schema (#! Label): drop a DDL object. Each kind needs its own
-    confirm-key:
-
-      Tables / views (legacy):
-        confirm: drop-table
-
-        #! Order
-
-      Indexes:
-        confirm: drop-index
-
-        #! Index
-        name: idx_order_status
-
-      Triggers:
-        confirm: drop-trigger
-
-        #! Trigger
-        name: trg_log_orders
-
-      Views (preferred over the legacy drop-table path):
-        confirm: drop-view
-
-        #! View
-        name: PendingOrders
-
-    Frontmatter policy: strict refusal — unknown keys cause an error.
-    Accepted keys: confirm, debug.
-    Debug: 'debug: sql, timing, table'.
+    Use #- Table[] for primary-key lists. Schema drops use #! and require
+    confirm in frontmatter:
+    drop-table, drop-index, drop-trigger or drop-view. Unknown controls are
+    refused. Read "# Capabilities" for supported shapes and current limits.
     """
     return _t().delete(document)
 

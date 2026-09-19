@@ -63,7 +63,11 @@ def build_where_from_fields(
     params: list[Any] = []
     for f in fields:
         if not isinstance(f, QueryField):
-            continue
+            raise RequestError(
+                "Nested QBE scopes require a relationship mapping.",
+                code="unsupported_query",
+                suggestion="Query related tables separately using their keys.",
+            )
         if f.condition.op in ("?", "?:"):
             continue
         if f.key not in table_cols:
@@ -120,8 +124,8 @@ def _condition_to_sql(
             quoted via :func:`_quote_identifier`.
 
     Returns:
-        ``(sql_fragment, parameters)``.  Returns ``("", [])`` for
-        unknown or unsupported operators so callers can skip them.
+        ``(sql_fragment, parameters)``. Unsupported operators raise a
+        structured refusal instead of silently broadening the query.
     """
     effective_qcol = qcol if qcol is not None else _quote_identifier(col)
     op, values = cond.op, cond.values
@@ -145,8 +149,11 @@ def _condition_to_sql(
         # Full-match regex via the REGEXP UDF registered in __init__.
         return f"{effective_qcol} REGEXP ?", [values[0]]
 
-    # Unknown operator — skip silently to stay forwards-compatible.
-    return "", []
+    raise RequestError(
+        f"Unsupported QBE operator '{op}'.",
+        code="unsupported_query",
+        field=col,
+    )
 
 
 def _collect_coercion(

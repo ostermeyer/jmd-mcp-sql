@@ -14,8 +14,7 @@ read / write / delete call to the right module:
 
     * :mod:`_data_ops`    — ``# … / # …[]`` reads, writes, deletes
     * :mod:`_query_ops`   — ``#?`` queries, joins, aggregations
-    * :mod:`_schema_ops`  — ``#! …`` schema CRUD across the full
-                             SQLite DDL surface (Slices A–F)
+    * :mod:`_schema_ops`  — ``#! …`` schema CRUD for supported SQL objects
 
 That's the whole class. The actual work lives in those modules
 as free functions over a TranslatorContext — see the workspace
@@ -24,11 +23,17 @@ memory ``Modernes pythonisches Design`` for the principle.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 
-from jmd import jmd_mode
+from jmd import JMDParser, jmd_mode
 
 from . import _data_ops, _query_ops, _schema_ops
+from ._capabilities import capabilities_response
 from ._context import TranslatorContext
+from ._controls import accepted_controls
+from ._debug import _check_frontmatter, _prepend_ignored_keys
+from ._errors import RequestError
+from ._parsing import parse_input
 from ._query_parser import _regexp
 from .schema import SchemaInspector
 
@@ -54,7 +59,7 @@ class SQLTranslator:
 
         Sets ``row_factory`` to :class:`sqlite3.Row` so internal
         ``fetchall`` returns dict-like rows, and registers the
-        ``REGEXP`` user-function used by the ``^``-prefixed QBE
+        ``REGEXP`` user-function used by the ``~re:``-prefixed QBE
         operator.
         """
         conn.row_factory = sqlite3.Row
@@ -92,11 +97,23 @@ class SQLTranslator:
         - ``#!`` → :func:`_schema_ops._read_schema`
         - ``#``  → :func:`_data_ops.read_data`
         """
+        discovery = capabilities_response(jmd_source)
+        if discovery is not None:
+            return discovery
         mode = jmd_mode(jmd_source)
         if mode == "query":
             return _query_ops._query(self._ctx, jmd_source)
         if mode == "schema":
-            return _schema_ops._read_schema(self._ctx, jmd_source)
+            return self._schema_operation(
+                "read", jmd_source, _schema_ops._read_schema
+            )
+        if mode != "data":
+            raise RequestError(
+                "read accepts data, query, or schema documents.",
+                code="invalid_document_mode",
+                operation="read",
+                mode=mode,
+            )
         return _data_ops.read_data(self._ctx, jmd_source)
 
     def write(self, jmd_source: str) -> str:
@@ -107,8 +124,18 @@ class SQLTranslator:
         - ``#``  → :func:`_data_ops.write_data` (INSERT OR REPLACE,
           plus the ``# Label[]`` bulk-insert form)
         """
-        if jmd_mode(jmd_source) == "schema":
-            return _schema_ops._write_schema(self._ctx, jmd_source)
+        mode = jmd_mode(jmd_source)
+        if mode == "schema":
+            return self._schema_operation(
+                "write", jmd_source, _schema_ops._write_schema
+            )
+        if mode != "data":
+            raise RequestError(
+                "write accepts data or schema documents.",
+                code="invalid_document_mode",
+                operation="write",
+                mode=mode,
+            )
         return _data_ops.write_data(self._ctx, jmd_source)
 
     def delete(self, jmd_source: str) -> str:
@@ -119,6 +146,31 @@ class SQLTranslator:
         - ``#-`` → :func:`_data_ops.delete_data` (DELETE WHERE,
           plus the ``#- Label[]`` bulk-delete form)
         """
-        if jmd_mode(jmd_source) == "schema":
-            return _schema_ops._delete_schema(self._ctx, jmd_source)
+        mode = jmd_mode(jmd_source)
+        if mode == "schema":
+            return self._schema_operation(
+                "delete", jmd_source, _schema_ops._delete_schema
+            )
+        if mode != "delete":
+            raise RequestError(
+                "delete accepts delete or schema documents.",
+                code="invalid_document_mode",
+                operation="delete",
+                mode=mode,
+            )
         return _data_ops.delete_data(self._ctx, jmd_source)
+
+    def _schema_operation(
+        self,
+        operation: str,
+        source: str,
+        handler: Callable[[TranslatorContext, str], str],
+    ) -> str:
+        """Validate schema controls from the shared discovery catalogue."""
+        envelope = parse_input(JMDParser().parse, source)
+        ignored = _check_frontmatter(
+            envelope.frontmatter,
+            accepted_controls(operation, "schema"),
+            "strict" if operation == "delete" else "observable",
+        )
+        return _prepend_ignored_keys(handler(self._ctx, source), ignored)

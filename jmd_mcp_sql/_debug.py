@@ -16,6 +16,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from jmd import Envelope, JMDParser, serialize
+
 from ._errors import RequestError
 
 # Debug channels recognised in ``debug:`` frontmatter. Anything
@@ -63,29 +65,28 @@ class DebugInfo:
         """Check if a specific debug value was requested."""
         return key in self.requested
 
-    def to_frontmatter(self) -> str:
-        """Render debug output as JMD frontmatter lines."""
-        parts: list[str] = []
+    def frontmatter(self) -> dict[str, object]:
+        """Collect metadata values for canonical JMD serialization."""
+        values: dict[str, object] = {}
         if self.unknown:
-            parts.append("debug-unknown: " + ", ".join(self.unknown))
+            values["debug-unknown"] = ", ".join(self.unknown)
         if self.wants("sql") and self.sql:
-            parts.append(f"debug-sql: {self.sql}")
+            values["debug-sql"] = self.sql
         if self.wants("timing"):
-            parts.append(f"debug-timing: {self.timing_ms:.1f}ms")
+            values["debug-timing"] = f"{self.timing_ms:.1f}ms"
         if self.wants("table") and self.table:
-            parts.append(f"debug-table: {self.table}")
+            values["debug-table"] = self.table
         if self.wants("plan") and self.plan:
-            parts.append(f"debug-plan: {self.plan}")
-        if self.wants("filters") and self.filters:
-            for fld, translation in self.filters:
-                parts.append(f"debug-filter-{fld}: {translation}")
-        if self.wants("resolved") and self.resolved:
-            for key, translation in self.resolved:
-                parts.append(f"debug-resolved-{key}: {translation}")
-        if self.wants("coercions") and self.coercions:
-            for fld, info in self.coercions:
-                parts.append(f"debug-coercion-{fld}: {info}")
-        return "\n".join(parts)
+            values["debug-plan"] = self.plan
+        for channel, prefix, entries in (
+            ("filters", "filter", self.filters),
+            ("resolved", "resolved", self.resolved),
+            ("coercions", "coercion", self.coercions),
+        ):
+            if self.wants(channel):
+                for key, value in entries:
+                    values[f"debug-{prefix}-{key}"] = value
+        return values
 
 
 def _parse_debug(fm: dict[str, Any]) -> DebugInfo:
@@ -116,10 +117,7 @@ def _prepend_debug(
     dbg: DebugInfo,
 ) -> str:
     """Prepend debug frontmatter to *response* if active."""
-    fm = dbg.to_frontmatter()
-    if not fm:
-        return response
-    return f"{fm}\n\n{response}"
+    return _with_frontmatter(response, dbg.frontmatter())
 
 
 class StrictRefusalError(RequestError):
@@ -191,5 +189,17 @@ def _prepend_ignored_keys(
     """
     if not ignored:
         return response
-    header = "ignored-keys: " + ", ".join(ignored)
-    return f"{header}\n\n{response}"
+    return _with_frontmatter(response, {"ignored-keys": ", ".join(ignored)})
+
+
+def _with_frontmatter(response: str, fields: dict[str, object]) -> str:
+    """Merge metadata as values rather than interpolating JMD source text."""
+    if not fields:
+        return response
+    envelope = JMDParser().parse(response)
+    return serialize(Envelope(
+        mode=envelope.mode,
+        label=envelope.label,
+        value=envelope.value,
+        frontmatter={**fields, **envelope.frontmatter},
+    ))
