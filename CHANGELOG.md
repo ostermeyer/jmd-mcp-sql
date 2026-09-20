@@ -4,6 +4,11 @@ All notable changes to `jmd-mcp-sql` are documented here.
 
 ## Unreleased
 
+- Require published jmd-format>=0.10.4 and update the lockfile. All four tool
+  boundaries now reject repeated frontmatter keys with structured source
+  diagnostics before executing SQL, including equal values and equivalent
+  JSON-quoted key spellings.
+
 - Apply the same supported aggregate arithmetic to single-table and joined
   queries, removing the need for a redundant join.
 - Discover CHECK constraints from column and table declarations uniformly.
