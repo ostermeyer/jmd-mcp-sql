@@ -164,7 +164,9 @@ def _capabilities() -> dict[str, object]:
             "views": "#! View: name, select (SQL text).",
             "virtual-tables": "#! Table with using: module; optional"
             " unindexed[] column names and options[] module arguments at the"
-            " root. Its column declarations also belong under ## columns.",
+            " root. Its column declarations also belong under ## columns."
+            " Every unindexed[] name must reference a declared column;"
+            " unknown names are rejected before table creation.",
             "existing-tables": "Default writes only add columns. action:"
             " rebuild copies the column intersection into the declared"
             " schema; dependent indexes and triggers must be redeclared.",

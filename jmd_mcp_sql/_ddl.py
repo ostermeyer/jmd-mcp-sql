@@ -55,8 +55,8 @@ def _unquote_default_for_jmd(raw: str) -> str:
     return s
 
 
-def _as_string_list(value: Any) -> list[str]:
-    """Coerce a JMD sub-section value to a list of non-empty strings.
+def _as_string_list(value: Any, *, strip: bool = True) -> list[str]:
+    """Coerce a JMD sub-section value to a list of strings.
 
     JMDParser returns ``## name[]`` sub-sections in three shapes
     depending on bullet content:
@@ -65,11 +65,15 @@ def _as_string_list(value: Any) -> list[str]:
       - mixed                            → list[Any]
     For DDL sub-sections we always want a flat list of strings
     that the caller can split / regex; dict entries are flattened
-    back to ``key: value`` text.
+    back to ``key: value`` text. By default, trim whitespace and omit
+    empty scalar entries. Use ``strip=False`` for identifier references:
+    preserve their spelling and let namespace validation reject unknown names.
     """
     if value is None:
         return []
     if isinstance(value, str):
+        if not strip:
+            return [value]
         return [value.strip()] if value.strip() else []
     if not isinstance(value, list):
         return []
@@ -77,10 +81,13 @@ def _as_string_list(value: Any) -> list[str]:
     for item in value:
         if isinstance(item, dict):
             for k, v in item.items():
-                out.append(f"{k}: {v}".strip())
+                entry = f"{k}: {v}"
+                out.append(entry.strip() if strip else entry)
         else:
-            s = str(item).strip()
-            if s:
+            s = str(item)
+            if strip:
+                s = s.strip()
+            if s or not strip:
                 out.append(s)
     return out
 

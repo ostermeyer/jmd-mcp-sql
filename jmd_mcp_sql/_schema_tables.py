@@ -8,6 +8,7 @@ from typing import Any
 
 from jmd import Envelope, SchemaField, serialize
 
+from ._columns import column_namespace, resolve_column
 from ._context import TranslatorContext
 from ._ddl import (
     _build_create_virtual_table_sql,
@@ -214,7 +215,10 @@ def _create_virtual_table(
 ) -> str:
     """Render and execute a CREATE VIRTUAL TABLE statement."""
     columns = [f.key for f in scalar_fields]
-    unindexed = {u.strip() for u in unindexed_sec if u.strip()}
+    unindexed = set(unindexed_sec)
+    namespace = column_namespace(columns)
+    for name in sorted(unindexed):
+        resolve_column(name, namespace, "unindexed")
     sql = _build_create_virtual_table_sql(
         table_name,
         module,

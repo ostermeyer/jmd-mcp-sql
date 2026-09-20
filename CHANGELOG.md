@@ -4,6 +4,11 @@ All notable changes to `jmd-mcp-sql` are documented here.
 
 ## Unreleased
 
+- Reject unknown unindexed[] column references before virtual-table creation,
+  using structured unknown_column errors with available column names.
+  Preserve decoded reference spelling, including whitespace, instead of
+  trimming names or silently dropping empty entries.
+
 - Require published jmd-format>=0.10.4 and update the lockfile. All four tool
   boundaries now reject repeated frontmatter keys with structured source
   diagnostics before executing SQL, including equal values and equivalent

@@ -201,7 +201,7 @@ def _write_schema(ctx: TranslatorContext, jmd_source: str) -> str:
     indexes_sec = data.get("Index", []) or []
     triggers_sec = data.get("Trigger", []) or []
     using_module = data.get("using")
-    unindexed_sec = _as_string_list(data.get("unindexed"))
+    unindexed_sec = _as_string_list(data.get("unindexed"), strip=False)
     options_sec = _as_string_list(data.get("options"))
 
     scalar_fields = [f for f in schema.fields if isinstance(f, SchemaField)]
