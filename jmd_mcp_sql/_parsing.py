@@ -40,11 +40,45 @@ def table_schema(source: str) -> JMDSchema:
             "A table schema requires an object document.",
             code="invalid_document",
         )
-    columns = {
-        key: value
-        for key, value in envelope.value.items()
-        if not isinstance(value, (dict, list)) and key != "using"
-    }
+    data = envelope.value
+    constraints = data.get("constraints", {})
+    if not isinstance(constraints, dict):
+        raise RequestError(
+            "Table constraints require a ## constraints object scope.",
+            code="invalid_schema", field="constraints",
+        )
+    constraint_names = {"primary-key", "unique", "check", "references"}
+    for key in constraints:
+        if key not in constraint_names:
+            raise RequestError(
+                "Unknown table constraint.",
+                code="invalid_schema", field=key,
+                suggestion="Declare columns under ## columns.",
+            )
+    metadata = {"columns", "constraints", "using", "unindexed", "options",
+                "Index", "Trigger"}
+    for key in data:
+        if key not in metadata:
+            location = (
+                "## constraints" if key in constraint_names else "## columns"
+            )
+            raise RequestError(
+                "The field is outside its table schema scope.",
+                code="misplaced_field", field=key,
+                suggestion=f"Place '{key}' under {location}.",
+            )
+    columns = data.get("columns")
+    if not isinstance(columns, dict) or not columns:
+        raise RequestError(
+            "A table schema requires column declarations under ## columns.",
+            code="invalid_schema", field="columns",
+        )
+    for key, value in columns.items():
+        if not isinstance(value, str):
+            raise RequestError(
+                "A column declaration must be a JMD type expression.",
+                code="invalid_schema", field=key,
+            )
     document = serialize(
         Envelope(mode="schema", label=envelope.label, value=columns)
     )

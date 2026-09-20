@@ -138,18 +138,6 @@ def _split_top_level(body: str) -> list[str]:
     return parts
 
 
-_TABLE_CONSTRAINT_RE = re.compile(
-    r"^\s*(?:CONSTRAINT\s+\S+\s+)?"
-    r"(PRIMARY\s+KEY|UNIQUE|CHECK|FOREIGN\s+KEY)\b",
-    re.IGNORECASE,
-)
-
-
-def _is_table_level_constraint(part: str) -> bool:
-    """Return True if a CREATE-TABLE body part is a constraint clause."""
-    return bool(_TABLE_CONSTRAINT_RE.match(part))
-
-
 def _extract_create_table_body(create_sql: str) -> str:
     """Return the parenthesised column/constraint body of a CREATE TABLE."""
     first = create_sql.find("(")
@@ -157,45 +145,6 @@ def _extract_create_table_body(create_sql: str) -> str:
     if first < 0 or last < 0 or last <= first:
         return ""
     return create_sql[first + 1 : last]
-
-
-def _column_part_name(part: str) -> str | None:
-    """Pull the column name from a column-def part (quoted or bare)."""
-    m = re.match(r'^\s*"((?:[^"]|"")*)"', part)
-    if m:
-        return m.group(1).replace('""', '"')
-    m = re.match(r"^\s*([A-Za-z_][\w]*)", part)
-    return m.group(1) if m else None
-
-
-def _column_enum_values(col_part: str, col_name: str) -> list[str] | None:
-    """Pull values from a column-level ``CHECK (col IN (...))`` clause."""
-    pattern = (
-        r"CHECK\s*\(\s*" + re.escape(_quote_identifier(col_name))
-        + r"\s+IN\s*\("
-        r"([^)]+)\)\s*\)"
-    )
-    m = re.search(pattern, col_part, re.IGNORECASE)
-    if not m:
-        return None
-    return [
-        v.strip().strip("'").replace("''", "'")
-        for v in m.group(1).split(",")
-    ]
-
-
-def _table_check_clauses(parts: list[str]) -> list[str]:
-    """Extract inner expressions of every table-level CHECK constraint."""
-    out: list[str] = []
-    for p in parts:
-        m = re.match(
-            r"^\s*(?:CONSTRAINT\s+\S+\s+)?CHECK\s*\((.*)\)\s*$",
-            p,
-            re.IGNORECASE | re.DOTALL,
-        )
-        if m:
-            out.append(m.group(1).strip())
-    return out
 
 
 def _table_unique_constraints(

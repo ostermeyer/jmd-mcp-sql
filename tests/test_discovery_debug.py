@@ -88,7 +88,12 @@ class TestRootSchema:
         self, empty: SQLTranslator
     ) -> None:
         """A real table named Database gets its schema, not root."""
-        empty.write("#! Database\nid: integer readonly\nname: string")
+        empty.write(
+            "#! Database\n"
+            "## columns\n"
+            "id: integer readonly\n"
+            "name: string"
+        )
         result = empty.read("#! Database")
         assert "id: integer readonly" in result
         assert "## tables[]" not in result

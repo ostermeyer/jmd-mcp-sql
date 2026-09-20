@@ -43,14 +43,18 @@ class TranslatorContext:
 
         Tries case-insensitive and singular/plural variations
         (handled by :class:`SchemaInspector`); raises
-        :class:`ValueError` with the available table list when
+        :class:`RequestError` with separate table/view lists when
         nothing matches.
         """
         table = self.schema.resolve(label)
         if table is None:
-            available = ", ".join(self.schema.tables().keys())
+            objects = self.schema.object_names()
             raise RequestError(
-                f"Unknown table '{label}'. Available: {available}"
+                f"Unknown table or view '{label}'.",
+                tables=objects["tables"],
+                views=objects["views"],
+                suggestion="Use a name from tables or views, or re-open the"
+                " database after external schema changes.",
             )
         return table
 

@@ -4,6 +4,27 @@ All notable changes to `jmd-mcp-sql` are documented here.
 
 ## Unreleased
 
+- Apply the same supported aggregate arithmetic to single-table and joined
+  queries, removing the need for a redundant join.
+- Discover CHECK constraints from column and table declarations uniformly.
+  Preserve complex expressions and quoted/commented content; compact only
+  string enums that the existing JMD shorthand can represent faithfully.
+  Keep trailing SQL line comments from swallowing a replayed CHECK's closing
+  parenthesis.
+- Separate tables[] and views[] in open and database schema discovery;
+  table-count now counts tables only. Views remain directly queryable.
+  Unknown-object errors expose both name lists separately.
+- Clarify projection names, aggregate expression limits, external schema
+  refresh, local calculations and one-to-many join cardinality in discovery
+  and documentation.
+- Separate table-schema columns under `## columns` from table constraints
+  under `## constraints` (for example `### check[]`). This is a breaking
+  schema-document change: legacy flat declarations receive placement guidance.
+  Metadata-like column names survive regular and virtual-table roundtrips.
+- Support SQL BETWEEN / NOT BETWEEN and AND-combined ordered QBE comparisons,
+  with bound scalar operands and SQLite type, collation and NULL semantics.
+  Expose the contract and examples through Capabilities and README.
+
 - Resolve query columns consistently across filters, projections, sorting,
   grouping, aggregate expressions and HAVING. Reject ambiguous or duplicate
   result names; coalesce only equijoin keys proven equal in every occurrence.

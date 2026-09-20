@@ -469,3 +469,191 @@ the previously documented identifier-addressing limits. Comma-separated
 control lists remain a limited grammar, not a general SQL expression parser.
 No jmd-impl source, runtime clone or client configuration was changed.
 This follow-up remains uncommitted; no push, rollout or publication occurred.
+
+
+## Cowork follow-up: consistency and schema discovery (2026-09-20)
+
+Before implementation, fresh origin fetches confirmed these exact baselines:
+
+| Repository | Branch / upstream | Local commit | Ahead / behind |
+| --- | --- | --- | --- |
+| jmd-mcp-sql | main / origin/main | bd002752f89633e41d87064252b868a7365808d5 | 2 / 0 |
+| jmd-spec | main / origin/main | dc516e5ba8f9a7b8b0baa12048fdd30b1c16e8c9 | 0 / 0 |
+| jmd-impl | main / origin/main | 4bdbb40ed5825b14604f0255434087b7d9ca0f18 | 0 / 0 |
+
+SQL origin/main remained aa2e10aa73ed9316b3e0cc1852ff50865956cfb1,
+an ancestor of HEAD. The SQL worktree was clean. There are no participating
+submodules. The runtime dependency remains locked jmd-format 0.10.3; no
+dependency, published-state or version-selection work was involved.
+
+Andreas agreed that the independent Cowork pass supports the intended
+multi-query/local-analysis workflow. Fetching 136 projected rows and calculating
+locally is not by itself a server defect or a reason to implement full SQL.
+He then approved the concrete API correction: tables[] and table-count contain
+only tables; views[] lists views separately in both open and #! Database.
+
+Implemented and qualified:
+
+- U-3: single-table and joined aggregates use the same existing expression
+  compiler. No additional arithmetic operators or function grammar were added.
+  Native SQLite comparisons cover sum/avg/min/max, arithmetic, NULLs, HAVING,
+  output sorting and invalid expressions on both paths.
+- U-5: CHECK extraction now scans stored SQL tokens and nesting, independent of
+  column/table placement, while ignoring quoted content and SQL comments.
+  General expressions retain their SQL text. Only complete, safely representable
+  string IN-lists become enum shorthand; another constraint on the same column
+  is retained. Commas, pipes, spaces, apostrophes or parentheses in enum values
+  no longer get approximated by splitting a regex capture.
+- CHECK replay handles a trailing SQL line comment before the closing
+  parenthesis. This related renderer issue became visible in the new
+  column/table constraint roundtrip tests.
+- U-6: a shared object-name partition supplies open, database schema discovery
+  and unknown-object errors. Views remain queryable. Both overview arrays are
+  present even when one is empty; table-count counts tables only.
+- U-4/U-7/N-1: Capabilities and README explain actual names in comma-separated
+  controls, external-DDL cache refresh by reopening the path, and repetition of
+  one-side measures under a one-to-many join.
+- U-1/U-2: existing filter/expression limits and the local-computation workflow
+  are explicit. QBE-RANGES-PROPOSAL.md contains an unimplemented API proposal,
+  including compatibility considerations. No range, cross-column predicate or
+  date-arithmetic syntax was introduced.
+
+The constraint tests compare native SQLite acceptance/rejection before and
+after schema replay. They include nested calls, comments, named constraints,
+quoted names, enum punctuation, multiple checks and equivalent column/table
+declarations. This is focused CHECK preservation, not a complete DDL parser
+or a claim that general schema replay is lossless.
+Reference: [SQLite CREATE TABLE](https://www.sqlite.org/lang_createtable.html)
+and [SQL comments](https://www.sqlite.org/lang_comment.html).
+
+Final qualification: Ruff clean, strict Mypy clean on 59 files, **404 tests
+passed** (30 added cases). Exec run:
+87993db0b36323bfd7580bfc4166fb51e887e14ebf3a4e53ee7165ee431820af.
+All production modules are under500lines; the largest is _ddl.py at432.
+
+An isolated direct-entry-point MCP smoke used the registered development
+executable, the existing Northwind qualification database and only Desktop's
+five environment variables. open("# Database") returned table-count13,
+13 tables and17 views, isErrorfalse. Exactly four tools were advertised.
+Instructions/tool lengths remain420 /276 /315 /300 /294 characters.
+Run aa0aae1caf19481abcc2e38f42be289f ended normally via client close.
+No Desktop process was restarted and no registration or runtime clone changed.
+
+### Schema-name collision found during the 404-test follow-up
+
+The following records the pre-decision finding. The approved namespace fix
+and its qualification are recorded in the next section.
+
+A real column named check collides with the check[] metadata section because
+both occupy the same JMD object namespace. Minimal source:
+
+```sql
+CREATE TABLE Collision ("check" TEXT, n INTEGER CHECK(n > 0));
+```
+
+read("#! Collision") cannot contain both the scalar check declaration and the
+check array. The metadata assignment overwrites the column declaration; replay
+can therefore omit a real column. Isolated in-memory reproduction
+aeeab3dc7e2a4d0cb35b469c2f26c391c386be5a201884b18dd62767212c0097
+confirmed a successful creation response followed by replayed-columns ['n'].
+The same structural question applies to other schema section names. The compound lexical test initially exposed this
+collision alongside the trailing-comment renderer issue; its CHECK-token
+quoting case now uses an uppercase column name to isolate lexical behavior
+from the separate, documented API limitation.
+
+No identifier whitelist, reserved-name policy or replacement schema structure
+was silently introduced. Capabilities and README disclose the limitation.
+A faithful representation or an explicit refusal policy needs a separate
+decision. The earlier mutation-result, generated-column, default-expression
+and dependency-preservation findings remain open.
+
+All changes in this follow-up are saved but uncommitted. No push, publication
+or production rollout occurred. Claude Desktop remains registered from the
+Workspace checkout by Andreas's qualification exception; a subsequent restart
+will load these development changes.
+
+## Approved schema namespaces and SQL ranges — 2026-09-20
+
+Andreas concluded both API discussions and authorized implementation.
+
+### Verified baseline
+
+Fresh origin fetches before implementation confirmed:
+- SQL main bd002752f89633e41d87064252b868a7365808d5, tracking origin/main
+  aa2e10aa73ed9316b3e0cc1852ff50865956cfb1; ahead 2, behind 0. Upstream is an
+  ancestor; no divergence.
+- Spec main/origin/main dc516e5ba8f9a7b8b0baa12048fdd30b1c16e8c9,
+  ahead 0, behind 0.
+- Implementation main/origin/main 4bdbb40ed5825b14604f0255434087b7d9ca0f18,
+  ahead 0, behind 0.
+- No participating submodules. Runtime dependencies remain locked to published
+  jmd-format 0.10.3. This slice changes neither dependencies nor release state.
+
+The existing uncommitted 404-test follow-up was retained throughout.
+
+### Implemented contract
+
+All table columns are under ## columns. Table constraints are under
+## constraints, with arrays at depth three, e.g. ### check[].
+The separation applies to ordinary and virtual tables, schema discovery and
+create/add/rebuild inputs. Virtual-table and inline DDL metadata remain at the
+root. Dedicated Index/Trigger/View resource documents retain their own shape.
+Legacy flat declarations receive explicit placement guidance. Public JMD has
+no dunder aliases or identifier whitelist.
+
+The new tests replay metadata-like column names alongside actual composite
+primary keys, UNIQUE, CHECK and foreign keys, and compare SQLite enforcement.
+FTS module metadata and inline Index/Trigger arrays cannot consume column names.
+Existing schema tests and the diagnostic probe use the approved new format.
+
+QBE accepts inclusive BETWEEN / NOT BETWEEN, existing ! negation, and
+AND-combined ordered comparisons on one field. Operands are bound scalars;
+SQLite decides affinity, collation, NULL logic and reversed bounds. Quoted
+operands retain connector words and escaped quotes. No date conversion,
+field-reference operands or raw SQL predicate route was introduced.
+See QBE-RANGES-PROPOSAL.md for the approved contract and compatibility details.
+
+Capabilities, README and CHANGELOG now explain the scopes and range syntax.
+The executable Capabilities example uses a half-open Northwind month.
+
+### Qualification
+
+Final gate:
+714398a3e061633a49108c4b3b62e7b7ab18e8f934eb698d6ca17d711fa4b381
+
+Ruff clean; strict Mypy clean on 62 files; **549 tests passed**.
+145 cases were added beyond the preceding 404-test state. Independent SQL
+oracles exercise ordinary, joined, grouped and joined/grouped ranges; malformed
+predicates fail before SELECT. Count, pagination, additional fields, NULL
+endpoints and negation are covered. All production modules remain below 500
+lines (largest: _ddl.py, 432).
+
+Direct MCP smoke d3a8dd21e08d4256bec6d5ad4ef0d039 used the Workspace executable
+without uv and an empty base environment with only HOME, LOGNAME, PATH, SHELL,
+USER. A July 1997 half-open Orders query returned total 33 and the first three
+rows (10585, 10586, 10587), isError false. The process closed normally.
+Exactly four tools were advertised. Instructions / open / read / write /
+delete lengths were 420 / 276 / 315 / 300 / 294, all below 500 characters.
+
+Changes are saved and uncommitted. No push, deployment, Desktop restart,
+registration change or message to Cowork occurred. Independent LLM usability
+qualification of the new syntax remains outstanding. Previously deferred
+mutation-result, generated-column, default-expression and dependency behavior
+is not claimed resolved by this slice.
+
+### Commit gate and Cowork handoff — 2026-09-20
+
+Andreas requested a fresh commit for Claude's next qualification and authorized
+a detailed Memory Message, including his decision about QBE expressiveness.
+Fresh origin fetches reconfirmed all three exact baselines above, with no
+remote changes or divergence. All editor buffers were saved. Mandatory
+pre-commit Ruff and strict Mypy passed in run
+a0c0921a8c8adbd13e891f76d0fe081bcdf22514348035540ec368cb637f47e7.
+The unchanged implementation already passed the 549-test gate recorded above.
+
+The Desktop registration was read back: it still uses the absolute Workspace
+entry point without uv and the Northwind qualification database. Its actual
+Memory incarnation remains claude. The handoff will identify the resulting
+commit and require a Desktop restart before testing, followed by discovery
+and behavior checks for stale server processes. The test assignment and
+commit identity will be recorded in the existing QBE qualification Initiative.

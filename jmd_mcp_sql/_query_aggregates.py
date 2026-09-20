@@ -38,7 +38,6 @@ def _aggregate(
     return _aggregate_join(
         ctx, label, _quote_identifier(table.name), where, where_params,
         fm, column_namespace(c.name for c in table.columns), dbg, projection,
-        expressions=False,
     )
 
 
@@ -52,8 +51,6 @@ def _aggregate_join(
     namespace: Namespace,
     dbg: DebugInfo,
     projection: Projection,
-    *,
-    expressions: bool = True,
 ) -> str:
     """Build a grouped SELECT with validated result names and predicates."""
     results: Namespace = {}
@@ -82,10 +79,7 @@ def _aggregate_join(
             expr, alias = (
                 (raw, None) if raw in namespace else _parse_agg_expr(raw)
             )
-            reference = (
-                arithmetic(expr, namespace) if expressions
-                else resolve_column(expr, namespace, func)
-            )
+            reference = arithmetic(expr, namespace)
             add_result(
                 alias or f"{func}_{expr}", f"{func.upper()}({reference})"
             )

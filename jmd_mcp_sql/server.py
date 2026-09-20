@@ -142,16 +142,14 @@ def _db_status(*, created: bool = False) -> str:
     Returns:
         JMD document with frontmatter metadata and table list.
     """
-    tables = _t()._schema.tables()
-    table_names = sorted(tables.keys())
-
+    objects = _t()._schema.object_names()
     metadata: dict[str, object] = {
-        "path": str(_db_path), "table-count": len(table_names),
+        "path": str(_db_path), "table-count": len(objects["tables"]),
     }
     if created:
         metadata["created"] = True
     return serialize(
-        {"tables": table_names}, label="Database", frontmatter=metadata
+        objects, label="Database", frontmatter=metadata
     )
 
 

@@ -243,8 +243,41 @@ To see which tables exist, read each table's schema:
 read("#! Customers")
 ```
 
-This returns a `#!` document with column names, JMD types, and modifiers
-(`readonly` = primary key, `optional` = nullable).
+This returns a `#!` document with column declarations under `## columns`:
+JMD types and modifiers (`readonly` = primary key, `optional` = nullable).
+Table constraints live under `## constraints`, with `### primary-key[]`,
+`### unique[]`, `### check[]` and `### references[]`. Column- and table-level
+CHECK constraints are included: simple string enums use `a|b|c`; other
+expressions remain SQL CHECK expressions.
+
+For example, a column named `check` coexists with a CHECK constraint:
+
+```jmd
+#! Item
+## columns
+check: string optional
+n: integer optional
+## constraints
+### check[]
+- n > 0
+```
+
+Schema writes use this same structure. Legacy flat columns and root-level
+constraint arrays are refused with placement guidance. Virtual tables also
+put columns under `## columns`; `using`, `unindexed[]` and `options[]` stay
+at the root. Inline `Index[]` and `Trigger[]` also remain at the root.
+
+Both `open` and `read("#! Database")` list tables and views separately in
+`tables[]` and `views[]`. The `open` response's `table-count` counts tables
+only. Views remain available to ordinary reads and QBE queries.
+
+Schema metadata is cached. After external schema changes, call `open` with
+the same database path to refresh it. Calling `open` without a path only
+returns status.
+
+Schema output remains an approximation rather than a migration/backup format.
+The column namespace is independent of schema metadata names; generated
+columns and some default expressions still have discovery limitations.
 
 ## Typical Workflows
 
@@ -282,6 +315,41 @@ A quoted `"null"` remains a string, and a valueless query field (`field:`)
 is an empty-string condition. Other negated predicates follow SQL
 three-valued logic: `!Germany` does not include rows whose field is NULL.
 Alternatives such as `null|Germany` explicitly include NULL.
+
+**Filter rows — ranges with SQL semantics:**
+
+```jmd
+#? Products
+UnitPrice: BETWEEN 10 AND 50
+```
+
+`BETWEEN` includes both endpoints. `NOT BETWEEN` (or `!BETWEEN`) negates the
+range. For half-open periods, combine ordered comparisons on one field:
+
+```jmd
+#? Orders
+OrderDate: >=1997-01-01 AND <1997-05-01
+ShipCountry: Germany
+```
+
+All field predicates combine with AND. Within a field, ordered comparisons
+can also combine with AND; either order of bounds works. Keywords are
+case-insensitive. Bounds are parameterized JMD scalars; SQLite applies its
+normal type affinity, collation and NULL logic. Dates remain stored values,
+without timezone conversion or end-of-day assumptions. Reversed bounds need
+not match any rows. A NULL endpoint follows SQL three-valued logic.
+
+Quote endpoint strings containing connector words, for example
+`name: BETWEEN "A AND B" AND "Z OR Z"`. Outer JMD quoting only encodes the
+complete scalar; it does not disable its query operators. Existing equality,
+contains and regex expressions retain their meaning. Malformed ranges are
+refused before execution; there is no arbitrary SQL, Boolean OR or grouping
+grammar inside a predicate.
+
+Field-to-field comparisons and date arithmetic are not offered. Narrow the
+dataset with supported filters, retrieve the required fields across all pages,
+and finish the comparison or calculation locally. Repeating a field does not
+add another condition; it is invalid JMD.
 
 Projection, sorting, grouping, filters and HAVING resolve names against the
 applicable source or aggregate-result namespace. Ambiguous joined columns
@@ -321,7 +389,7 @@ write("# Orders\nid: 1\nstatus: pending\ntotal: 99.90")
 **Create a table:**
 
 ```text
-write("#! Products\nid: integer readonly\nname: string\nprice: float optional")
+write("#! Products\n## columns\nid: integer readonly\nname: string\nprice: float optional")
 ```
 
 **Delete a record:**
@@ -389,6 +457,11 @@ read("select: OrderID, EmployeeID\npage-size: 50\n\n#? Orders")
 Works with both `#` (data) and `#?` (query) documents. When combined with
 aggregation, `select:` filters the result columns after the GROUP BY.
 
+Comma-separated controls take actual names without per-name quotes:
+`select: TicketID, opened at`. The quotes in the schema key `"opened at"`
+belong to JMD key syntax and are not part of the name. A column name containing
+a comma cannot be addressed through these controls.
+
 ## Joins
 
 Use `join:` frontmatter to query across multiple tables in one call.
@@ -405,8 +478,8 @@ read("join: Order Details on OrderID\nsum: UnitPrice * Quantity * (1 - Discount)
 join: Order Details on OrderID, Employees on EmployeeID
 ```
 
-**Expression syntax** — use `<expression> as <alias>` in aggregate functions
-to compute derived values across joined columns:
+**Expression syntax** — use `<expression> as <alias>` in aggregate functions.
+Single-table and joined queries accept the same arithmetic subset:
 
 ```text
 sum: UnitPrice * Quantity * (1 - Discount) as revenue
@@ -415,16 +488,25 @@ sum: UnitPrice * Quantity * (1 - Discount) as revenue
 The alias becomes the result column name. Without `as`, the default alias
 `<func>_<field>` applies (e.g. `sum_Freight`).
 
-Allowed in expressions: column names, numeric literals, arithmetic operators
-(`+`, `-`, `*`, `/`), and standard SQL functions (`SUM`, `AVG`, `ROUND`, …).
-Subqueries and SQL keywords are not permitted.
+Expressions accept simple column identifiers, numeric literals, parentheses,
+unary signs, arithmetic operators (`+`, `-`, `*`, `/`) and single-argument
+`ABS`, `ROUND`, `LENGTH`, `UPPER`, `LOWER` calls. A plain column reference
+can also be its full name, including spaces. Commas separate aggregate entries;
+multi-argument calls, nested aggregates, date arithmetic and arbitrary SQL
+expressions are outside this grammar.
 
 **Projection rules for join queries:**
 
 - Unambiguous columns (appear in exactly one table) resolve automatically.
-- Join key columns always resolve to the main table.
-- Columns present in multiple tables (other than join keys) require explicit
-  qualification — specify them via `select:` or filter on the unambiguous side.
+- Shared join keys appear once only when every occurrence is constrained equal.
+- Other names present in multiple tables are ambiguous. Select unambiguous
+  columns or query related tables separately; table-qualified names are not
+  supported.
+
+A one-to-many join repeats the one-side's values for every matching detail row.
+Aggregate order-level measures such as freight before joining order details;
+summing them after the join changes the measure. Several small queries and
+local calculations are a normal analysis workflow.
 
 ## Aggregation
 

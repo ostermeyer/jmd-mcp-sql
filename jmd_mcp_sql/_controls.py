@@ -39,7 +39,8 @@ _CONTROLS = (
     *(Control(func, "string", _QUERY,
               "Comma-separated columns with optional as alias;"
               " default output name is " + func + "_Column."
-              " Joined aggregates also accept validated arithmetic.")
+              " Single-table and joined aggregates accept the same"
+              " arithmetic: + - * /, parentheses and unary signs.")
       for func in ("sum", "avg", "min", "max")),
     Control("having", "string", _QUERY,
             "Comma-separated comparisons of aggregate result names,"

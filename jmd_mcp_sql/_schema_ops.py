@@ -8,21 +8,15 @@ from jmd import Envelope, JMDParser, SchemaField, serialize
 from ._context import TranslatorContext, label_from_source
 from ._ddl import (
     _as_string_list,
-    _column_enum_values,
-    _column_part_name,
-    _extract_create_table_body,
-    _is_table_level_constraint,
     _is_virtual_table_sql,
-    _split_top_level,
-    _table_check_clauses,
     _table_foreign_keys,
     _table_unique_constraints,
     _unquote_default_for_jmd,
     _user_indexes,
     _user_triggers,
-    _user_views,
 )
 from ._parsing import parse_input, table_schema
+from ._schema_checks import check_clauses, enum_values
 from ._schema_indexes import (
     _delete_index_doc,
     _read_index_doc,
@@ -71,9 +65,8 @@ def _read_schema(ctx: TranslatorContext, jmd_source: str) -> str:
 
     table = ctx.resolve_or_error(label)
 
-    # Pull the raw DDL: CHECK constraints (column-level for
-    # enum reconstruction, table-level for ## check[]) have no
-    # PRAGMA introspection — we have to parse sqlite_master.
+    # SQLite exposes no CHECK pragma. Read every stored CHECK expression,
+    # irrespective of whether it was declared on a column or the table.
     row = ctx.conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
         (table.name,),
@@ -81,22 +74,15 @@ def _read_schema(ctx: TranslatorContext, jmd_source: str) -> str:
     create_sql = row[0] if row else ""
     if _is_virtual_table_sql(create_sql):
         return _read_virtual_table(ctx, label, table, create_sql)
-    body = _extract_create_table_body(create_sql)
-    parts = _split_top_level(body) if body else []
-    column_part_by_name: dict[str, str] = {}
-    constraint_parts: list[str] = []
-    for p in parts:
-        if _is_table_level_constraint(p):
-            constraint_parts.append(p)
-        else:
-            cn = _column_part_name(p)
-            if cn:
-                column_part_by_name[cn] = p
+    checks = check_clauses(create_sql)
+    represented: set[int] = set()
 
     pk_columns = table.primary_keys
     composite_pk = len(pk_columns) >= 2
 
-    document: dict[str, object] = {}
+    columns: dict[str, object] = {}
+    constraints: dict[str, object] = {}
+    document: dict[str, object] = {"columns": columns}
     for col in table.columns:
         jmd_type = _sqlite_type_to_jmd(col.type)
         modifiers: list[str] = []
@@ -104,11 +90,14 @@ def _read_schema(ctx: TranslatorContext, jmd_source: str) -> str:
             modifiers.append("readonly")
         if col.nullable:
             modifiers.append("optional")
-        # Enum reconstruction: column-level CHECK with IN-list.
-        col_part = column_part_by_name.get(col.name, "")
-        enum_vals = (
-            _column_enum_values(col_part, col.name) if col_part else None
-        )
+        # Compact only a complete string enum; all other checks retain SQL.
+        enum_vals = None
+        if jmd_type == "string":
+            for index, expression in enumerate(checks):
+                enum_vals = enum_values(expression, col.name)
+                if enum_vals is not None:
+                    represented.add(index)
+                    break
         # JMD enum form is `key: a|b|c` — bare pipe-list as
         # the type token (the spec implies base_type=string).
         # Adding `string ` in front breaks the parser's pipe
@@ -121,25 +110,30 @@ def _read_schema(ctx: TranslatorContext, jmd_source: str) -> str:
             if col.default is not None
             else ""
         )
-        document[col.name] = f"{type_token}{suffix}{default_token}"
+        columns[col.name] = f"{type_token}{suffix}{default_token}"
 
     if composite_pk:
-        document["primary-key"] = pk_columns
+        constraints["primary-key"] = pk_columns
 
     uniques = _table_unique_constraints(ctx.conn, table.name)
     if uniques:
-        document["unique"] = [", ".join(cols) for cols in uniques]
+        constraints["unique"] = [", ".join(cols) for cols in uniques]
 
-    table_checks = _table_check_clauses(constraint_parts)
-    if table_checks:
-        document["check"] = table_checks
+    remaining_checks = [
+        expression for index, expression in enumerate(checks)
+        if index not in represented
+    ]
+    if remaining_checks:
+        constraints["check"] = remaining_checks
 
     fks = _table_foreign_keys(ctx.conn, table.name)
     if fks:
-        document["references"] = [
+        constraints["references"] = [
             f"{local}: {ftab}.{fcol}" for local, ftab, fcol in fks
         ]
 
+    if constraints:
+        document["constraints"] = constraints
     return serialize(Envelope(mode="schema", label=label, value=document))
 
 
@@ -149,11 +143,9 @@ def _read_root_schema(ctx: TranslatorContext) -> str:
     Lists tables, indexes, triggers and views in the current database.
     Capabilities data provides the server-wide operation vocabulary.
     """
-    tables = sorted(ctx.schema.tables().keys())
-
-    # Object names are JMD values, so serialization must preserve punctuation
-    # and type-looking names instead of assembling bare list items by hand.
-    document: dict[str, object] = {"tables": tables}
+    # Share object classification with open; query resolution still includes
+    # both kinds. Names remain scalar values, preserving punctuation in JMD.
+    document: dict[str, object] = dict(ctx.schema.object_names())
 
     indexes = _user_indexes(ctx.conn)
     if indexes:
@@ -162,10 +154,6 @@ def _read_root_schema(ctx: TranslatorContext) -> str:
     triggers = _user_triggers(ctx.conn)
     if triggers:
         document["triggers"] = [name for name, _table in triggers]
-
-    views = _user_views(ctx.conn)
-    if views:
-        document["views"] = views
 
     return serialize(Envelope(mode="schema", label="Database", value=document))
 
@@ -177,21 +165,19 @@ def _write_schema(ctx: TranslatorContext, jmd_source: str) -> str:
     ``optional`` (NULL), ``= <expr>`` (DEFAULT), and the
     ``a|b|c`` enum form (column-level CHECK) are honoured.
 
-    Table-level constraints come in via sub-sections:
-        ``## primary-key[]``  composite PK (column names)
-        ``## unique[]``       UNIQUE constraints (one entry =
+    Table-level constraints live under ``## constraints``:
+        ``### primary-key[]``  composite PK (column names)
+        ``### unique[]``       UNIQUE constraints (one entry =
                                comma-separated columns)
-        ``## check[]``        CHECK expressions (raw SQL)
-        ``## references[]``   single-col FKs in the form
+        ``### check[]``        CHECK expressions (raw SQL)
+        ``### references[]``   single-col FKs in the form
                                ``local: Table.foreign``
 
     Non-destructive on existing tables: ALTER only adds columns.
-    Constraint changes on an existing table will land in
-    ``constraint-changes-skipped`` until ``action: rebuild``
-    (Slice F) is implemented.
+    Constraint changes on an existing table are reported in
+    ``constraint-changes-skipped`` unless ``action: rebuild`` is supplied.
     """
-    schema = table_schema(jmd_source)
-    table_name = schema.label
+    table_name = label_from_source(jmd_source)
 
     # Reserved DDL-object labels: dispatch to the per-kind
     # handler unless an actual table by the same name exists
@@ -205,11 +191,13 @@ def _write_schema(ctx: TranslatorContext, jmd_source: str) -> str:
 
     # SQL-specific constraint and DDL sections are generic data arrays;
     # only column declarations belong to the specialized schema parser.
+    schema = table_schema(jmd_source)
     data = parse_input(JMDParser().parse, jmd_source).value
-    primary_keys_sec = _as_string_list(data.get("primary-key"))
-    uniques_sec = _as_string_list(data.get("unique"))
-    checks_sec = _as_string_list(data.get("check"))
-    references_sec = _as_string_list(data.get("references"))
+    constraints = data.get("constraints", {})
+    primary_keys_sec = _as_string_list(constraints.get("primary-key"))
+    uniques_sec = _as_string_list(constraints.get("unique"))
+    checks_sec = _as_string_list(constraints.get("check"))
+    references_sec = _as_string_list(constraints.get("references"))
     indexes_sec = data.get("Index", []) or []
     triggers_sec = data.get("Trigger", []) or []
     using_module = data.get("using")

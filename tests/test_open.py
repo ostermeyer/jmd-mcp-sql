@@ -205,3 +205,36 @@ class TestOpenTool:
         result = server.open_database("# Database\npath: /etc/nope.db\n")
         assert "# Error" in result
         assert "path_denied" in result
+
+
+@pytest.mark.parametrize("with_table", [False, True])
+def test_table_and_view_discovery_agree(
+    with_table: bool, tmp_path: Path,
+) -> None:
+    """Classify objects consistently while keeping views queryable."""
+    db = tmp_path / "objects.db"
+    conn = sqlite3.connect(db)
+    if with_table:
+        conn.execute('CREATE TABLE "Raw Data"(n INTEGER)')
+    conn.execute('CREATE VIEW "Read Model" AS SELECT 42 AS n')
+    conn.commit()
+    conn.close()
+    opened = JMDParser().parse(server._open_db(db))
+    try:
+        expected = {
+            "tables": ["Raw Data"] if with_table else [],
+            "views": ["Read Model"],
+        }
+        assert opened.value == expected
+        assert opened.frontmatter["table-count"] == int(with_table)
+        discovered = JMDParser().parse(server.read("#! Database"))
+        assert discovered.value == expected
+        result = JMDParser().parse(server.read("#? Read Model"))
+        assert result.value == [{"n": 42}]
+        error = JMDParser().parse(server.read("#? Missing"))
+        assert error.label == "Error"
+        assert error.value["tables"] == expected["tables"]
+        assert error.value["views"] == expected["views"]
+    finally:
+        assert server._translator is not None
+        server._translator._conn.close()

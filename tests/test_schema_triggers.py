@@ -53,12 +53,12 @@ class TestWriteTrigger:
     ) -> None:
         """A bare AFTER INSERT trigger is created and recorded."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
         empty.write(
-            "#! Log\n"
+            "#! Log\n## columns\n"
             "id: integer readonly\n"
             "msg: string\n"
         )
@@ -78,12 +78,12 @@ class TestWriteTrigger:
     ) -> None:
         """The trigger executes when its event happens."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
         empty.write(
-            "#! Log\n"
+            "#! Log\n## columns\n"
             "id: integer readonly\n"
             "msg: string\n"
         )
@@ -109,12 +109,12 @@ class TestWriteTrigger:
     ) -> None:
         """A trigger with WHEN clause only fires on matching rows."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
         empty.write(
-            "#! Log\n"
+            "#! Log\n## columns\n"
             "id: integer readonly\n"
             "msg: string\n"
         )
@@ -141,13 +141,13 @@ class TestWriteTrigger:
     def test_update_of_columns(self, empty: SQLTranslator) -> None:
         """``event: UPDATE OF col1, col2`` fires only on those columns."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
             "note: string optional\n"
         )
         empty.write(
-            "#! Log\n"
+            "#! Log\n## columns\n"
             "id: integer readonly\n"
             "msg: string\n"
         )
@@ -182,12 +182,12 @@ class TestWriteTrigger:
     def test_create_before_delete(self, empty: SQLTranslator) -> None:
         """BEFORE DELETE trigger sees OLD row before deletion."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
         empty.write(
-            "#! Archive\n"
+            "#! Archive\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -236,12 +236,12 @@ class TestReadTrigger:
     def test_read_simple_trigger(self, empty: SQLTranslator) -> None:
         """Read-back lists name, table, when, event, body."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
         empty.write(
-            "#! Log\n"
+            "#! Log\n## columns\n"
             "id: integer readonly\n"
             "msg: string\n"
         )
@@ -275,12 +275,12 @@ class TestReadTrigger:
     ) -> None:
         """``condition:`` round-trips through read."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
         empty.write(
-            "#! Log\n"
+            "#! Log\n## columns\n"
             "id: integer readonly\n"
             "msg: string\n"
         )
@@ -310,12 +310,12 @@ class TestDeleteTrigger:
     def test_drop_trigger(self, empty: SQLTranslator) -> None:
         """``confirm: drop-trigger`` drops the trigger."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
         empty.write(
-            "#! Log\n"
+            "#! Log\n## columns\n"
             "id: integer readonly\n"
             "msg: string\n"
         )
@@ -338,12 +338,12 @@ class TestDeleteTrigger:
     ) -> None:
         """Without confirm-key the request is rejected."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
         empty.write(
-            "#! Log\n"
+            "#! Log\n## columns\n"
             "id: integer readonly\n"
             "msg: string\n"
         )
@@ -384,12 +384,12 @@ class TestInlineTrigger:
     ) -> None:
         """An inline ``## Trigger[]`` entry is created with the table."""
         empty.write(
-            "#! Log\n"
+            "#! Log\n## columns\n"
             "id: integer readonly\n"
             "msg: string\n"
         )
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
             "\n"
@@ -415,12 +415,12 @@ class TestDatabaseListing:
     ) -> None:
         """``#! Database`` includes a ``## triggers[]`` section."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
         empty.write(
-            "#! Log\n"
+            "#! Log\n## columns\n"
             "id: integer readonly\n"
             "msg: string\n"
         )

@@ -18,6 +18,7 @@ from ._ddl import (
     _split_columns,
 )
 from ._errors import sqlite_payload
+from ._schema_checks import check_constraint
 from ._schema_indexes import _build_inline_index_sql, _render_column_def
 from ._schema_triggers import _build_inline_trigger_sql
 from ._sql import _JMD_TO_SQLITE, _quote_identifier
@@ -63,7 +64,7 @@ def _render_create_table_sql(
             "UNIQUE (" + ", ".join(_quote_identifier(c) for c in cols) + ")"
         )
     for c in checks_sec:
-        constraints.append(f"CHECK ({c})")
+        constraints.append(check_constraint(c))
     for r in references_sec:
         fk = _parse_reference(r)
         if fk is None:
@@ -171,6 +172,7 @@ def _read_virtual_table(
 
     Format mirrors the write input:
         using: <module>
+        ## columns
         <col>: string
         ...
         ## unindexed[]
@@ -194,7 +196,7 @@ def _read_virtual_table(
             if is_uni:
                 unindexed.append(cname)
     document: dict[str, object] = {"using": module}
-    document.update({col.name: "string" for col in table.columns})
+    document["columns"] = {col.name: "string" for col in table.columns}
     if unindexed:
         document["unindexed"] = unindexed
     if options:

@@ -65,7 +65,9 @@ def test_capabilities_table_is_queryable(empty: SQLTranslator) -> None:
     empty.ctx.conn.execute("INSERT INTO Capabilities VALUES (7)")
     assert "tools" in JMDParser().parse(empty.read("# Capabilities")).value
     assert JMDParser().parse(empty.read("#? Capabilities")).value == [{"id": 7}]
-    assert "id" in JMDParser().parse(empty.read("#! Capabilities")).value
+    assert "id" in JMDParser().parse(
+        empty.read("#! Capabilities")
+    ).value["columns"]
 
 
 def test_discovery_body_is_refused() -> None:
@@ -83,7 +85,7 @@ def test_discovery_unknown_controls_are_observable() -> None:
 
 def test_schema_control_policy(empty: SQLTranslator) -> None:
     """Schema paths apply the declared unknown-control policies too."""
-    created = empty.write("future: true\n#! Example\nid: integer")
+    created = empty.write("future: true\n#! Example\n## columns\nid: integer")
     assert JMDParser().parse(created).frontmatter["ignored-keys"] == "future"
     with pytest.raises(RequestError) as caught:
         empty.delete("confirm: drop-table\nfuture: true\n#! Example")

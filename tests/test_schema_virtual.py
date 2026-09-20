@@ -43,7 +43,7 @@ class TestCreateVirtualTable:
         """A bare FTS5 table is created via ``using: fts5``."""
         result = empty.write(
             "#! Memorys\n"
-            "using: fts5\n"
+            "using: fts5\n## columns\n"
             "title: string\n"
             "body: string\n"
         )
@@ -60,7 +60,7 @@ class TestCreateVirtualTable:
         """FTS5 MATCH queries work after insert."""
         empty.write(
             "#! Notes\n"
-            "using: fts5\n"
+            "using: fts5\n## columns\n"
             "title: string\n"
             "body: string\n"
         )
@@ -83,7 +83,7 @@ class TestCreateVirtualTable:
         """``## unindexed[]`` columns are not searchable via MATCH."""
         empty.write(
             "#! Notes\n"
-            "using: fts5\n"
+            "using: fts5\n## columns\n"
             "title: string\n"
             "body: string\n"
             "memory_id: string\n"
@@ -99,7 +99,7 @@ class TestCreateVirtualTable:
         """``## options[]`` entries become module-arg ``key = value``."""
         empty.write(
             "#! Notes\n"
-            "using: fts5\n"
+            "using: fts5\n## columns\n"
             "title: string\n"
             "body: string\n"
             "\n"
@@ -115,7 +115,7 @@ class TestCreateVirtualTable:
     ) -> None:
         """Without ``using:`` the table is plain CREATE TABLE."""
         empty.write(
-            "#! Plain\n"
+            "#! Plain\n## columns\n"
             "id: integer readonly\n"
             "name: string\n"
         )
@@ -135,7 +135,7 @@ class TestReadVirtualTable:
         """The ``using:`` field round-trips through read."""
         empty.write(
             "#! Notes\n"
-            "using: fts5\n"
+            "using: fts5\n## columns\n"
             "title: string\n"
             "body: string\n"
         )
@@ -146,7 +146,7 @@ class TestReadVirtualTable:
         """UNINDEXED columns surface in ``## unindexed[]``."""
         empty.write(
             "#! Notes\n"
-            "using: fts5\n"
+            "using: fts5\n## columns\n"
             "title: string\n"
             "memory_id: string\n"
             "\n"
@@ -170,7 +170,7 @@ class TestDropVirtualTable:
         """A virtual table is dropped like any other table."""
         empty.write(
             "#! Notes\n"
-            "using: fts5\n"
+            "using: fts5\n## columns\n"
             "title: string\n"
             "body: string\n"
         )

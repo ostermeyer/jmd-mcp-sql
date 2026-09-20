@@ -41,7 +41,7 @@ class TestWriteView:
     def test_create_view(self, empty: SQLTranslator) -> None:
         """A ``#! View`` doc with name + select creates a view."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -58,7 +58,7 @@ class TestWriteView:
     ) -> None:
         """Selecting from the view yields the filtered subset."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -93,7 +93,7 @@ class TestWriteView:
     ) -> None:
         """Re-creating an existing view name returns # Error."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -121,7 +121,7 @@ class TestReadView:
     def test_read_view(self, empty: SQLTranslator) -> None:
         """Read-back lists name and select."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -157,7 +157,7 @@ class TestDeleteView:
     def test_drop_view(self, empty: SQLTranslator) -> None:
         """``confirm: drop-view`` drops the view."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -177,7 +177,7 @@ class TestDeleteView:
     ) -> None:
         """Without confirm-key the request is rejected."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -213,7 +213,7 @@ class TestDatabaseListing:
     def test_database_lists_views(self, empty: SQLTranslator) -> None:
         """``#! Database`` includes a ``## views[]`` section."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )

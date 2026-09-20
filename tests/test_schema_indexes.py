@@ -59,7 +59,7 @@ class TestWriteIndex:
     def test_create_simple_index(self, empty: SQLTranslator) -> None:
         """A bare ``#! Index`` with name+table+columns creates an index."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -75,7 +75,7 @@ class TestWriteIndex:
     def test_create_compound_index(self, empty: SQLTranslator) -> None:
         """Multi-column index is supported via comma-list."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
             "created_at: string\n"
@@ -92,7 +92,7 @@ class TestWriteIndex:
     def test_create_unique_index(self, empty: SQLTranslator) -> None:
         """``unique: true`` produces a UNIQUE index."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "code: string\n"
         )
@@ -114,7 +114,7 @@ class TestWriteIndex:
     def test_create_partial_index(self, empty: SQLTranslator) -> None:
         """``where: <expr>`` produces a partial index."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
             "deleted_at: string optional\n"
@@ -148,7 +148,7 @@ class TestWriteIndex:
     ) -> None:
         """Re-creating an existing index name returns # Error."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -178,7 +178,7 @@ class TestReadIndex:
     def test_read_simple_index(self, empty: SQLTranslator) -> None:
         """Read-back lists table, columns, and unique:false."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -208,7 +208,7 @@ class TestReadIndex:
     ) -> None:
         """Partial-index ``where`` round-trips through read."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
             "deleted_at: string optional\n"
@@ -237,7 +237,7 @@ class TestDeleteIndex:
     def test_drop_index(self, empty: SQLTranslator) -> None:
         """``confirm: drop-index`` deletes the index."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -258,7 +258,7 @@ class TestDeleteIndex:
     ) -> None:
         """Without confirm-key the request is rejected."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -297,7 +297,7 @@ class TestInlineIndex:
     ) -> None:
         """An inline ``## Index[]`` entry is created alongside the table."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
             "\n"
@@ -310,7 +310,7 @@ class TestInlineIndex:
     def test_inline_index_unique(self, empty: SQLTranslator) -> None:
         """An inline UNIQUE index is enforced after creation."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "code: string\n"
             "\n"
@@ -332,7 +332,7 @@ class TestInlineIndex:
     ) -> None:
         """A bad inline index aborts the table creation atomically."""
         result = empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
             "\n"
@@ -360,7 +360,7 @@ class TestDatabaseListing:
     ) -> None:
         """``#! Database`` includes a ``## indexes[]`` section."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -379,11 +379,11 @@ class TestDatabaseListing:
     ) -> None:
         """Auto-indexes (UNIQUE, PK) aren't listed under ## indexes[]."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "code: string\n"
             "\n"
-            "## unique[]\n"
+            "## constraints\n### unique[]\n"
             "- code\n"
         )
         result = empty.read("#! Database")

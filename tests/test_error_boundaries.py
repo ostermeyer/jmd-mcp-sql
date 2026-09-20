@@ -202,7 +202,14 @@ def test_path_refusal_has_context(
 def test_ddl_error_does_not_copy_sqlite_text(empty: SQLTranslator) -> None:
     """Locally handled DDL errors use the same structured SQLite adapter."""
     payload = _payload(
-        empty.write("#! Broken\nid: integer\n## check[]\n- unknown_column > 0")
+        empty.write(
+            "#! Broken\n"
+            "## columns\n"
+            "id: integer\n"
+            "## constraints\n"
+            "### check[]\n"
+            "- unknown_column > 0"
+        )
     )
     assert payload["code"] == "ddl_failed"
     assert payload["message"] == (

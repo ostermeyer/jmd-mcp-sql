@@ -11,6 +11,7 @@ from jmd._scalars import serialize_scalar
 
 from ._errors import RequestError
 from ._parsing import parse_input
+from ._query_ranges import range_condition
 
 
 def parse_query(source: str) -> tuple[JMDQuery, dict[str, Any]]:
@@ -35,8 +36,12 @@ def parse_query(source: str) -> tuple[JMDQuery, dict[str, Any]]:
                 suggestion="Query related tables separately using their keys.",
             )
         condition = (
-            Condition("?:", []) if name == "?" and value == "?"
-            else _parse_condition(serialize_scalar(value))
+            range_condition(value, name) if isinstance(value, str) else None
         )
+        if condition is None:
+            condition = (
+                Condition("?:", []) if name == "?" and value == "?"
+                else _parse_condition(serialize_scalar(value))
+            )
         fields.append(QueryField(name, condition))
     return JMDQuery(envelope.label, fields), envelope.frontmatter

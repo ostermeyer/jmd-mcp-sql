@@ -42,18 +42,18 @@ class TestWithoutAction:
     """Constraint changes still skip when ``action: rebuild`` is absent."""
 
     def test_check_change_skipped(self, empty: SQLTranslator) -> None:
-        """A new ## check[] entry on an existing table is ignored."""
+        """A new ### check[] entry on an existing table is ignored."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "total: float\n"
         )
         result = empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "total: float\n"
             "\n"
-            "## check[]\n"
+            "## constraints\n### check[]\n"
             "- total > 0\n"
         )
         assert "constraint-changes-skipped" in result
@@ -74,7 +74,7 @@ class TestRebuildAdditive:
     def test_add_check_constraint(self, empty: SQLTranslator) -> None:
         """A CHECK can be added to an existing table via rebuild."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "total: float\n"
         )
@@ -84,11 +84,11 @@ class TestRebuildAdditive:
         empty.write(
             "action: rebuild\n"
             "\n"
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "total: float\n"
             "\n"
-            "## check[]\n"
+            "## constraints\n### check[]\n"
             "- total > 0\n"
         )
         # Existing data preserved.
@@ -107,7 +107,7 @@ class TestRebuildAdditive:
     def test_add_composite_pk(self, empty: SQLTranslator) -> None:
         """A composite PK can replace a single-column PK."""
         empty.write(
-            "#! Membership\n"
+            "#! Membership\n## columns\n"
             "id: integer readonly\n"
             "user_id: integer\n"
             "group_id: integer\n"
@@ -118,11 +118,11 @@ class TestRebuildAdditive:
         empty.write(
             "action: rebuild\n"
             "\n"
-            "#! Membership\n"
+            "#! Membership\n## columns\n"
             "user_id: integer\n"
             "group_id: integer\n"
             "\n"
-            "## primary-key[]\n"
+            "## constraints\n### primary-key[]\n"
             "- user_id\n"
             "- group_id\n"
         )
@@ -149,7 +149,7 @@ class TestRebuildColumns:
     def test_drop_column(self, empty: SQLTranslator) -> None:
         """A column missing from the new schema is dropped."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
             "note: string optional\n"
@@ -161,7 +161,7 @@ class TestRebuildColumns:
         empty.write(
             "action: rebuild\n"
             "\n"
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -179,7 +179,7 @@ class TestRebuildColumns:
     ) -> None:
         """A new column with a default is filled for existing rows."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
         )
@@ -189,7 +189,7 @@ class TestRebuildColumns:
         empty.write(
             "action: rebuild\n"
             "\n"
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string\n"
             "qty: integer = 0\n"
@@ -215,7 +215,7 @@ class TestRebuildAtomic:
     ) -> None:
         """A bogus CHECK aborts; original data and DDL survive."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "total: float\n"
         )
@@ -226,11 +226,11 @@ class TestRebuildAtomic:
         result = empty.write(
             "action: rebuild\n"
             "\n"
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "total: float\n"
             "\n"
-            "## check[]\n"
+            "## constraints\n### check[]\n"
             "- this @@ is not @@ valid\n"
         )
         assert "Error" in result
@@ -247,7 +247,7 @@ class TestRebuildAtomic:
     ) -> None:
         """If existing rows would violate the new CHECK, rebuild aborts."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "total: float\n"
         )
@@ -257,11 +257,11 @@ class TestRebuildAtomic:
         result = empty.write(
             "action: rebuild\n"
             "\n"
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "total: float\n"
             "\n"
-            "## check[]\n"
+            "## constraints\n### check[]\n"
             "- total > 0\n"
         )
         assert "Error" in result

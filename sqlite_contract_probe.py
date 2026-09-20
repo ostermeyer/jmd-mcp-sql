@@ -63,7 +63,13 @@ def main() -> None:
     with closing(sqlite3.connect(":memory:")) as conn:
         translator = SQLTranslator(conn)
         created = translator.write(
-            "#! Pair\na: integer\nb: integer\n## unique[]\n- a, b"
+            "#! Pair\n"
+            "## columns\n"
+            "a: integer\n"
+            "b: integer\n"
+            "## constraints\n"
+            "### unique[]\n"
+            "- a, b"
         )
         schema = translator.read("#! Pair")
         ddl = rows(conn, "SELECT sql FROM sqlite_schema WHERE name='Pair'")
@@ -145,7 +151,11 @@ def main() -> None:
             "F10_declared_unindexed",
             create=invoke(
                 translator.write,
-                "#! Notes\nusing: fts5\ntitle: string\norder_ref: integer"
+                "#! Notes\n"
+                "using: fts5\n"
+                "## columns\n"
+                "title: string\n"
+                "order_ref: integer"
                 "\n## unindexed[]\n- order_ref",
             ),
             ddl=rows(conn, "SELECT sql FROM sqlite_schema WHERE name='Notes'"),

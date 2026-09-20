@@ -126,6 +126,28 @@ def _condition_to_sql(
     if op == "!":
         inner, p = _condition_to_sql(col, values[0], effective_qcol)
         return f"NOT ({inner})", p
+    if op == "BETWEEN":
+        return (
+            f"{effective_qcol} BETWEEN ? AND ?",
+            [_scalar(value, col) for value in values],
+        )
+    if op == "range":
+        # The range adapter admits only ordered comparisons. Keep NULL bounds
+        # bound as NULL so SQLite evaluates the whole conjunction itself.
+        range_clauses = []
+        params = []
+        for bound in values:
+            if (
+                not isinstance(bound, Condition)
+                or bound.op not in (">", ">=", "<", "<=")
+            ):
+                raise RequestError(
+                    "Invalid range comparison.",
+                    code="invalid_predicate", field=col,
+                )
+            range_clauses.append(f"{effective_qcol} {bound.op} ?")
+            params.append(_scalar(bound.values[0], col))
+        return "(" + " AND ".join(range_clauses) + ")", params
     if op == "=":
         value = _scalar(values[0], col)
         if value is None:

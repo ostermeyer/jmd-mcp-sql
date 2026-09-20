@@ -61,6 +61,16 @@ class SchemaInspector:
             self._cache = self._load()
         return self._cache
 
+    def object_names(self) -> dict[str, list[str]]:
+        """Partition discoverable names without changing query resolution."""
+        objects = self.tables()
+        return {
+            "tables": sorted(
+                n for n, info in objects.items() if not info.is_view
+            ),
+            "views": sorted(n for n, info in objects.items() if info.is_view),
+        }
+
     def resolve(self, label: str) -> TableInfo | None:
         """Map a JMD document label to a table, case-insensitively.
 

@@ -74,7 +74,7 @@ def test_rebuild_preserves_staging_collision(kind: str) -> None:
         ]
         response = JMDParser().parse(
             translator.write(
-                "action: rebuild\n#! item\nid: integer readonly\n"
+                "action: rebuild\n#! item\n## columns\nid: integer readonly\n"
                 "added: string optional"
             )
         )

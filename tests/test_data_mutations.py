@@ -52,7 +52,7 @@ class TestSchemaLifecycle:
     def test_create_table(self, empty: SQLTranslator) -> None:
         """#! write creates a new table."""
         result = empty.write(
-            "#! Widgets\nid: integer readonly\n"
+            "#! Widgets\n## columns\nid: integer readonly\n"
             "name: string\nprice: float optional"
         )
         assert "created" in result or "Widgets" in result
@@ -60,7 +60,7 @@ class TestSchemaLifecycle:
     def test_created_table_schema_readable(self, empty: SQLTranslator) -> None:
         """After creation #! read returns the column schema."""
         empty.write(
-            "#! Widgets\nid: integer readonly\n"
+            "#! Widgets\n## columns\nid: integer readonly\n"
             "name: string\nprice: float optional"
         )
         schema = empty.read("#! Widgets")
@@ -70,9 +70,14 @@ class TestSchemaLifecycle:
 
     def test_alter_adds_column(self, empty: SQLTranslator) -> None:
         """Writing #! on existing table adds new columns."""
-        empty.write("#! Widgets\nid: integer readonly\nname: string")
         empty.write(
-            "#! Widgets\nid: integer readonly\n"
+            "#! Widgets\n"
+            "## columns\n"
+            "id: integer readonly\n"
+            "name: string"
+        )
+        empty.write(
+            "#! Widgets\n## columns\nid: integer readonly\n"
             "name: string\ncolor: string optional"
         )
         schema = empty.read("#! Widgets")
@@ -82,27 +87,52 @@ class TestSchemaLifecycle:
         self, empty: SQLTranslator
     ) -> None:
         """Altering a table never drops existing columns."""
-        empty.write("#! Widgets\nid: integer readonly\nname: string")
-        empty.write("#! Widgets\nid: integer readonly\ncolor: string optional")
+        empty.write(
+            "#! Widgets\n"
+            "## columns\n"
+            "id: integer readonly\n"
+            "name: string"
+        )
+        empty.write(
+            "#! Widgets\n"
+            "## columns\n"
+            "id: integer readonly\n"
+            "color: string optional"
+        )
         schema = empty.read("#! Widgets")
         assert "name: string" in schema
 
     def test_insert_into_created_table(self, empty: SQLTranslator) -> None:
         """Rows can be inserted into a table created via #!."""
-        empty.write("#! Widgets\nid: integer readonly\nname: string")
+        empty.write(
+            "#! Widgets\n"
+            "## columns\n"
+            "id: integer readonly\n"
+            "name: string"
+        )
         result = empty.write("# Widgets\nid: 1\nname: Sprocket")
         assert "Widgets" in result
         assert "Sprocket" in result
 
     def test_drop_table(self, empty: SQLTranslator) -> None:
         """#! delete drops the table when confirmed."""
-        empty.write("#! Widgets\nid: integer readonly\nname: string")
+        empty.write(
+            "#! Widgets\n"
+            "## columns\n"
+            "id: integer readonly\n"
+            "name: string"
+        )
         result = empty.delete("confirm: drop-table\n\n#! Widgets")
         assert "dropped" in result or "Widgets" in result
 
     def test_dropped_table_is_gone(self, empty: SQLTranslator) -> None:
         """After DROP, reading the table schema raises ValueError."""
-        empty.write("#! Widgets\nid: integer readonly\nname: string")
+        empty.write(
+            "#! Widgets\n"
+            "## columns\n"
+            "id: integer readonly\n"
+            "name: string"
+        )
         empty.delete("confirm: drop-table\n\n#! Widgets")
         with pytest.raises(ValueError, match="Widgets"):
             empty.read("#! Widgets")
@@ -111,7 +141,12 @@ class TestSchemaLifecycle:
         self, empty: SQLTranslator
     ) -> None:
         """#! delete without confirm: drop-table is rejected."""
-        empty.write("#! Widgets\nid: integer readonly\nname: string")
+        empty.write(
+            "#! Widgets\n"
+            "## columns\n"
+            "id: integer readonly\n"
+            "name: string"
+        )
         result = empty.delete("#! Widgets")
         assert "# Error" in result
         assert "confirmation_required" in result
@@ -229,8 +264,13 @@ class TestSchemaAlterSkipped:
 
     def test_alter_no_change_shows_skipped(self, empty: SQLTranslator) -> None:
         """Re-submitting same schema shows skipped columns."""
-        empty.write("#! Items\nid: integer readonly\nname: string")
-        result = empty.write("#! Items\nid: integer readonly\nname: string")
+        empty.write("#! Items\n## columns\nid: integer readonly\nname: string")
+        result = empty.write(
+            "#! Items\n"
+            "## columns\n"
+            "id: integer readonly\n"
+            "name: string"
+        )
         assert "altered: false" in result
         assert "skipped" in result
         assert "id" in result
@@ -238,8 +278,8 @@ class TestSchemaAlterSkipped:
 
     def test_alter_with_new_col_no_skipped(self, empty: SQLTranslator) -> None:
         """Adding a new column does not show it in skipped."""
-        empty.write("#! Items\nid: integer readonly\nname: string")
-        result = empty.write("#! Items\ncolor: string")
+        empty.write("#! Items\n## columns\nid: integer readonly\nname: string")
+        result = empty.write("#! Items\n## columns\ncolor: string")
         assert "altered: true" in result
         assert "color" in result
 

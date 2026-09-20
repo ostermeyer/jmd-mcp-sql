@@ -44,7 +44,7 @@ class TestDefaults:
     ) -> None:
         """Integer column default appears as DEFAULT N in DDL."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "qty: integer = 0\n"
         )
@@ -56,7 +56,7 @@ class TestDefaults:
     ) -> None:
         """String column default appears as DEFAULT 'val' (single-quoted)."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: string = pending\n"
         )
@@ -68,7 +68,7 @@ class TestDefaults:
     ) -> None:
         """Default value surfaces in #! read-back as ``= value``."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "qty: integer = 0\n"
         )
@@ -80,7 +80,7 @@ class TestDefaults:
     ) -> None:
         """Insert without the column gets the declared default."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "qty: integer = 7\n"
         )
@@ -102,7 +102,7 @@ class TestEnumAsCheck:
     ) -> None:
         """Enum form ``a|b|c`` becomes a CHECK (col IN (...))."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: pending|shipped|cancelled\n"
         )
@@ -117,7 +117,7 @@ class TestEnumAsCheck:
     ) -> None:
         """Inserting a value outside the enum trips the CHECK."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: pending|shipped\n"
         )
@@ -131,7 +131,7 @@ class TestEnumAsCheck:
     ) -> None:
         """Read-back recovers the ``a|b|c`` enum form."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "status: pending|shipped|cancelled\n"
         )
@@ -140,21 +140,21 @@ class TestEnumAsCheck:
 
 
 # ---------------------------------------------------------------------------
-# Table-level: ## primary-key[]
+# Table-level: ### primary-key[]
 # ---------------------------------------------------------------------------
 
 
 class TestCompositePK:
-    """Composite PRIMARY KEY via ``## primary-key[]`` sub-section."""
+    """Composite PRIMARY KEY via ``### primary-key[]`` sub-section."""
 
     def test_composite_pk(self, empty: SQLTranslator) -> None:
-        """Multi-column ## primary-key[] renders as table-level PK."""
+        """Multi-column ### primary-key[] renders as table-level PK."""
         empty.write(
-            "#! Membership\n"
+            "#! Membership\n## columns\n"
             "user_id: integer\n"
             "group_id: integer\n"
             "joined_at: string\n"
-            "## primary-key[]\n"
+            "## constraints\n### primary-key[]\n"
             "- user_id\n"
             "- group_id\n"
         )
@@ -173,10 +173,10 @@ class TestCompositePK:
     ) -> None:
         """Composite PK rejects duplicate combinations."""
         empty.write(
-            "#! Membership\n"
+            "#! Membership\n## columns\n"
             "user_id: integer\n"
             "group_id: integer\n"
-            "## primary-key[]\n"
+            "## constraints\n### primary-key[]\n"
             "- user_id\n"
             "- group_id\n"
         )
@@ -190,22 +190,22 @@ class TestCompositePK:
 
 
 # ---------------------------------------------------------------------------
-# Table-level: ## unique[]
+# Table-level: ### unique[]
 # ---------------------------------------------------------------------------
 
 
 class TestUnique:
-    """UNIQUE constraints via ``## unique[]`` sub-section."""
+    """UNIQUE constraints via ``### unique[]`` sub-section."""
 
     def test_single_column_unique(
         self, empty: SQLTranslator
     ) -> None:
         """Single-column UNIQUE rejects duplicates."""
         empty.write(
-            "#! Invoice\n"
+            "#! Invoice\n## columns\n"
             "id: integer readonly\n"
             "number: string\n"
-            "## unique[]\n"
+            "## constraints\n### unique[]\n"
             "- number\n"
         )
         empty._conn.execute(
@@ -219,11 +219,11 @@ class TestUnique:
     def test_composite_unique(self, empty: SQLTranslator) -> None:
         """Multi-column UNIQUE rejects duplicate combinations."""
         empty.write(
-            "#! Membership\n"
+            "#! Membership\n## columns\n"
             "id: integer readonly\n"
             "user_id: integer\n"
             "group_id: integer\n"
-            "## unique[]\n"
+            "## constraints\n### unique[]\n"
             "- user_id, group_id\n"
         )
         empty._conn.execute(
@@ -237,35 +237,35 @@ class TestUnique:
     def test_unique_round_trips(self, empty: SQLTranslator) -> None:
         """Read-back surfaces the UNIQUE sub-section."""
         empty.write(
-            "#! Membership\n"
+            "#! Membership\n## columns\n"
             "id: integer readonly\n"
             "user_id: integer\n"
             "group_id: integer\n"
-            "## unique[]\n"
+            "## constraints\n### unique[]\n"
             "- user_id, group_id\n"
         )
         schema = empty.read("#! Membership")
-        assert "## unique[]" in schema
+        assert "### unique[]" in schema
         assert "user_id, group_id" in schema
 
 
 # ---------------------------------------------------------------------------
-# Table-level: ## check[]
+# Table-level: ### check[]
 # ---------------------------------------------------------------------------
 
 
 class TestCheck:
-    """CHECK constraints via ``## check[]`` sub-section."""
+    """CHECK constraints via ``### check[]`` sub-section."""
 
     def test_check_constraint_enforced(
         self, empty: SQLTranslator
     ) -> None:
         """A table-level CHECK is enforced on insert."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "total: float\n"
-            "## check[]\n"
+            "## constraints\n### check[]\n"
             "- total > 0\n"
         )
         with pytest.raises(sqlite3.IntegrityError):
@@ -274,13 +274,13 @@ class TestCheck:
             )
 
     def test_multiple_checks(self, empty: SQLTranslator) -> None:
-        """Multiple ## check[] entries each become independent CHECKs."""
+        """Multiple ### check[] entries each become independent CHECKs."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "total: float\n"
             "qty: integer\n"
-            "## check[]\n"
+            "## constraints\n### check[]\n"
             "- total > 0\n"
             "- qty >= 1\n"
         )
@@ -292,37 +292,37 @@ class TestCheck:
     def test_check_round_trips(self, empty: SQLTranslator) -> None:
         """Read-back surfaces the CHECK sub-section."""
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "total: float\n"
-            "## check[]\n"
+            "## constraints\n### check[]\n"
             "- total > 0\n"
         )
         schema = empty.read("#! Order")
-        assert "## check[]" in schema
+        assert "### check[]" in schema
         assert "total > 0" in schema
 
 
 # ---------------------------------------------------------------------------
-# Table-level: ## references[]
+# Table-level: ### references[]
 # ---------------------------------------------------------------------------
 
 
 class TestReferences:
-    """Foreign keys via ``## references[]`` sub-section."""
+    """Foreign keys via ``### references[]`` sub-section."""
 
     def test_single_column_fk(self, empty: SQLTranslator) -> None:
         """Single-column FK renders FOREIGN KEY clause."""
         empty.write(
-            "#! Customer\n"
+            "#! Customer\n## columns\n"
             "id: integer readonly\n"
             "name: string\n"
         )
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "customer_id: integer\n"
-            "## references[]\n"
+            "## constraints\n### references[]\n"
             "- customer_id: Customer.id\n"
         )
         ddl = _ddl(empty, "Order")
@@ -333,15 +333,15 @@ class TestReferences:
     def test_fk_enforced(self, empty: SQLTranslator) -> None:
         """FK rejects orphan refs once foreign_keys=ON."""
         empty.write(
-            "#! Customer\n"
+            "#! Customer\n## columns\n"
             "id: integer readonly\n"
             "name: string\n"
         )
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "customer_id: integer\n"
-            "## references[]\n"
+            "## constraints\n### references[]\n"
             "- customer_id: Customer.id\n"
         )
         # SQLite needs PRAGMA foreign_keys=ON for FK enforcement.
@@ -354,19 +354,19 @@ class TestReferences:
     def test_fk_round_trips(self, empty: SQLTranslator) -> None:
         """Read-back surfaces the references sub-section."""
         empty.write(
-            "#! Customer\n"
+            "#! Customer\n## columns\n"
             "id: integer readonly\n"
             "name: string\n"
         )
         empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
             "customer_id: integer\n"
-            "## references[]\n"
+            "## constraints\n### references[]\n"
             "- customer_id: Customer.id\n"
         )
         schema = empty.read("#! Order")
-        assert "## references[]" in schema
+        assert "### references[]" in schema
         assert "customer_id: Customer.id" in schema
 
 
@@ -383,9 +383,9 @@ class TestAtomicity:
     ) -> None:
         """A bad CHECK expression should not leave a half-built table."""
         result = empty.write(
-            "#! Order\n"
+            "#! Order\n## columns\n"
             "id: integer readonly\n"
-            "## check[]\n"
+            "## constraints\n### check[]\n"
             "- this_is_definitely_not_valid_sql_syntax @@@@@\n"
         )
         # Either rejected with error, or table not created at all.

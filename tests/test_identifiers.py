@@ -27,7 +27,9 @@ def test_table_column_roundtrip(name: str) -> None:
             Envelope(
                 mode="schema",
                 label=name,
-                value={"id": "integer readonly", name: "string optional"},
+                value={"columns": {
+                    "id": "integer readonly", name: "string optional",
+                }},
             )
         )
         result = JMDParser().parse(translator.write(source))
@@ -41,7 +43,7 @@ def test_table_column_roundtrip(name: str) -> None:
         envelope = JMDParser().parse(schema)
         assert envelope.mode == "schema"
         assert envelope.label == name
-        assert envelope.value[name] == "string optional"
+        assert envelope.value["columns"][name] == "string optional"
 
         written = JMDParser().parse(
             translator.write(serialize({"id": 1, name: "saved"}, label=name))
@@ -66,8 +68,8 @@ def test_quoted_table_unique_constraint() -> None:
         conn.execute('CREATE TABLE "a""b" (value TEXT UNIQUE)')
         translator = SQLTranslator(conn)
         schema = JMDParser().parse(translator.read('#! a"b'))
-        assert schema.value["unique"] == ["value"]
-        assert "value" in schema.value
+        assert schema.value["constraints"]["unique"] == ["value"]
+        assert "value" in schema.value["columns"]
         assert JMDParser().parse(translator.read("#! Database")).value[
             "tables"
         ] == ['a"b']
@@ -161,10 +163,12 @@ def test_virtual_table_identifiers() -> None:
         value = JMDParser().parse(schema).value
         assert value == {
             "using": "fts5",
-            'a"b': "string",
-            "x, y": "string",
-            "a=b": "string",
-            "UNINDEXED": "string",
+            "columns": {
+                'a"b': "string",
+                "x, y": "string",
+                "a=b": "string",
+                "UNINDEXED": "string",
+            },
             "unindexed": ['a"b'],
         }
         with closing(sqlite3.connect(":memory:")) as other:
@@ -183,7 +187,9 @@ def test_primary_key_order_roundtrip() -> None:
         )
         translator = SQLTranslator(conn)
         schema = translator.read("#! pair")
-        assert JMDParser().parse(schema).value["primary-key"] == ["b", "a"]
+        assert JMDParser().parse(schema).value["constraints"][
+            "primary-key"
+        ] == ["b", "a"]
         with closing(sqlite3.connect(":memory:")) as other:
             replica = SQLTranslator(other)
             assert JMDParser().parse(replica.write(schema)).label == "Result"
